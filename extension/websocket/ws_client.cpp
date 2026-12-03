@@ -1,9 +1,9 @@
 #include "ws_client.h"
 
-WebSocketClient::WebSocketClient(ix::WebSocket* existingSocket) : m_webSocket(existingSocket), ownsSocket(false) {}
+WebSocketClient::WebSocketClient(std::shared_ptr<ix::WebSocket> existingSocket) : m_webSocket(std::move(existingSocket)), ownsSocket(false) {}
 
 WebSocketClient::WebSocketClient(const char* url, uint8_t type)
-	: m_webSocket(new ix::WebSocket()), m_callback_type(type), ownsSocket(true)
+	: m_webSocket(std::make_shared<ix::WebSocket>()), m_callback_type(type), ownsSocket(true)
 {
 	m_webSocket->setUrl(url);
 	m_webSocket->setAutomaticReconnection(false);
@@ -47,7 +47,6 @@ WebSocketClient::~WebSocketClient()
 {
 	if (ownsSocket) {
 		m_webSocket->stop();
-		delete m_webSocket;
 	}
 
 	g_TaskQueue.CompleteForOwner(this);

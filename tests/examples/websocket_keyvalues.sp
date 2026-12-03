@@ -11,6 +11,8 @@ public void OnPluginStart()
 {
   // Keep the smoke test local to the server running this example.
   g_Server = new WebSocketServer("127.0.0.1", 19827);
+  g_Server.MaxMessageBytes = 4096;
+  g_Server.MaxPendingMessagesPerClient = 8;
   g_Server.SetMessageCallback(OnMessage);
   g_Server.Start();
 }

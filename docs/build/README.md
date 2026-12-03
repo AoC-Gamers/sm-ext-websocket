@@ -36,6 +36,7 @@ Para compilar los ejemplos de texto y KeyValues, usa `make build-test-smx` con
 también los ejemplos JSON. Los SMX quedan en `.build/examples/`.
 
 El ejemplo `websocket_keyvalues.sp` escucha en loopback en el puerto 19827.
+Configura un máximo de 4096 bytes por mensaje y ocho callbacks de mensaje por conexión.
 Acepta un documento KeyValues con un entero `sequence` y devuelve su sucesor.
 El cliente `websocket_keyvalues_client.sp` genera los documentos con la API
 KeyValues de SourceMod. Con ambos SMX cargados en un SRCDS de pruebas, el
@@ -93,6 +94,8 @@ La suite verifica el registro, la sustitución y la liberación de callbacks, lo
 binarios vacíos y con bytes nulos, las rutas de certificados TLS y la carga sin proveedor JSON.
 En HTTP, un servidor local recibe GET, DELETE y formularios. Las pruebas comprueban
 el estado, cuerpo y cabeceras de la respuesta en el callback y la liberación del handle.
+Las pruebas de límites usan dos clientes en loopback y verifican los códigos de cierre,
+la entrega de mensajes admitidos y la reutilización del cupo al despachar callbacks.
 Después del build Linux del SDK, usa `make test-websocket-linux SM=sm1.12` o
 `make test-http-linux SM=sm1.12` para repetir cada prueba por separado.
 La prueba en SRCDS se ejecuta aparte de la medición de cobertura.

@@ -62,6 +62,107 @@ void CheckMessage(const Arguments& args, cell_t handle, const std::string& paylo
 	Check(args == expected, "Wrong client handle, KeyValues bytes or buffer size");
 }
 
+template <typename Condition>
+void WaitForNetwork(Condition done)
+{
+	// Leave the game thread's callback queue untouched while the peers exchange frames.
+	const auto deadline = std::chrono::steady_clock::now() + 5s;
+	while (!done()) {
+		Check(std::chrono::steady_clock::now() < deadline, "Timed out waiting for network I/O");
+		std::this_thread::sleep_for(1ms);
+	}
+}
+
+void WaitForPong(WebSocketClient& client)
+{
+	const auto pongs = client.m_webSocket->getStats().pongsReceived.load();
+	Check(client.m_webSocket->ping("sync").success, "Could not send test ping");
+	WaitForNetwork([&] { return client.m_webSocket->getStats().pongsReceived.load() > pongs; });
+}
+
+void TestInboundLimits(TestHandles& handles)
+{
+	NativeContext ctx;
+	ServerCallbacks callbacks;
+	const OwnedHandle listener(Listen(ctx, handles, callbacks));
+	const auto server = listener.value;
+	auto& transport = handles.Server(server).m_webSocketServer;
+	const auto url = ctx.String("ws://127.0.0.1:" + std::to_string(transport.getPort()));
+	const OwnedHandle first(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	const OwnedHandle second(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	Check(ctx.Call("WebSocket.Connect", {first.value}), "Could not start first client");
+	PumpUntil([&] { return callbacks.open.calls.size() == 1 && handles.Client(first.value).IsConnected(); });
+	const auto firstId = Text(callbacks.open.calls[0], 2);
+	Check(ctx.Call("WebSocket.Connect", {second.value}), "Could not start second client");
+	PumpUntil([&] { return callbacks.open.calls.size() == 2 && handles.Client(second.value).IsConnected(); });
+	const auto secondId = Text(callbacks.open.calls[1], 2);
+
+	const std::string bytes = "WebSocketServer.MaxMessageBytes";
+	const std::string pending = "WebSocketServer.MaxPendingMessagesPerClient";
+	Check(ctx.Call(bytes + ".get", {server}) == 65536 && ctx.Call(pending + ".get", {server}) == 32,
+	      "Wrong inbound defaults");
+	for (const auto& property : {bytes, pending}) {
+		const auto initial = ctx.Call(property + ".get", {server});
+		Check(!ctx.Call(property + ".set", {server, -1}) && !ctx.error.empty(), "Accepted negative limit");
+		ctx.error.clear();
+		Check(ctx.Call(property + ".get", {server}) == initial, "Invalid update changed the limit");
+	}
+
+	Check(ctx.Call(bytes + ".set", {server, 4}) && ctx.Call(pending + ".set", {server, 1}), "Could not set inbound limits");
+	Check(ctx.Call("WebSocket.WriteString", {first.value, ctx.String(u8"ññ")}), "Could not send exact byte limit");
+	WaitForPong(handles.Client(first.value));
+	Check(ctx.Call("WebSocket.WriteString", {second.value, ctx.String("peer")}), "Could not send from second peer");
+	WaitForPong(handles.Client(second.value));
+	Check(ctx.Call("WebSocket.WriteString", {first.value, ctx.String("over")}), "Could not send second queued message");
+	WaitForNetwork([&] { return !transport.getClientById(firstId); });
+	callbacks.messages.onExecute = [&](const Arguments& args) {
+		const auto sender = std::get<cell_t>(args.at(1));
+		const bool connected = ctx.Call("WebSocket.Connected.get", {sender});
+		Check(connected == (Text(args, 5) == secondId), "Queued callback lost its sender after disconnect");
+	};
+	PumpUntil([&] { return callbacks.close.calls.size() == 1; });
+	Check(std::get<cell_t>(callbacks.close.calls.front().at(1)) == 1008 &&
+	      Text(callbacks.close.calls.front(), 4) == firstId, "Pending limit closed wrong peer or returned wrong code");
+	Check(callbacks.messages.calls.size() == 2 && Text(callbacks.messages.calls[0], 2) == u8"ññ" &&
+	      Text(callbacks.messages.calls[0], 5) == firstId && Text(callbacks.messages.calls[1], 5) == secondId,
+	      "Pending limit lost admitted messages or mixed up connections");
+
+	callbacks.messages.onExecute = {};
+	Check(ctx.Call("WebSocket.WriteString", {second.value, ctx.String("next")}), "Could not reuse the drained slot");
+	PumpUntil([&] { return callbacks.messages.calls.size() == 3; });
+	Check(Text(callbacks.messages.calls.back(), 2) == "next", "Draining did not restore capacity");
+	Check(ctx.Call(bytes + ".set", {server, 0}) && ctx.Call(pending + ".set", {server, 0}), "Could not disable limits");
+	for (int i = 0; i < 3; ++i)
+		Check(ctx.Call("WebSocket.WriteString", {second.value, ctx.String("longer than four")}), "Could not send queued payload");
+	WaitForPong(handles.Client(second.value));
+	PumpUntil([&] { return callbacks.messages.calls.size() == 6; });
+	Check(ctx.Call(bytes + ".set", {server, 4}), "Could not restore byte limit");
+	Check(ctx.Call("WebSocket.WriteString", {second.value, ctx.String(u8"ññx")}), "Could not send five-byte payload");
+	PumpUntil([&] { return callbacks.close.calls.size() == 2; });
+	Check(std::get<cell_t>(callbacks.close.calls.back().at(1)) == 1009 &&
+	      Text(callbacks.close.calls.back(), 4) == secondId && callbacks.messages.calls.size() == 6,
+	      "Byte limit did not reject the entire message");
+	Check(ctx.error.empty(), ctx.error);
+}
+
+void TestSendFailure(TestHandles& handles)
+{
+	NativeContext ctx;
+	ServerCallbacks callbacks;
+	const OwnedHandle listener(Listen(ctx, handles, callbacks));
+	auto& server = handles.Server(listener.value);
+	const auto url = ctx.String("ws://127.0.0.1:" + std::to_string(server.m_webSocketServer.getPort()));
+	const OwnedHandle client(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	Check(ctx.Call("WebSocket.Connect", {client.value}), "Could not connect");
+	PumpUntil([&] { return callbacks.open.calls.size() == 1; });
+	const auto id = Text(callbacks.open.calls.front(), 2);
+	Check(server.m_webSocketServer.getClientById(id) != nullptr, "Test peer is missing");
+	// The text send API rejects Latin-1 input locally. A known peer alone cannot report success.
+	const auto latin1 = ctx.String(std::string(1, static_cast<char>(0xe9)));
+	Check(!ctx.Call("WebSocketServer.SendMessageToClient", {listener.value, ctx.String(id), latin1}),
+	      "Native returned success after the transport rejected the send");
+	PumpUntil([&] { return !callbacks.close.calls.empty(); });
+}
 void Exchange(TestHandles& handles)
 {
 	ServerCallbacks callbacks;
@@ -229,6 +330,10 @@ int main(int argc, char** argv)
 		core.frame(false);
 		if (argc == 1)
 			Exchange(clients);
+		else if (argc == 2 && std::string(argv[1]) == "--limits")
+			TestInboundLimits(clients);
+		else if (argc == 2 && std::string(argv[1]) == "--send-failure")
+			TestSendFailure(clients);
 		else if (argc == 2 && std::string(argv[1]) == "--options")
 			SocketOptions();
 		else if (argc == 2 && std::string(argv[1]) == "--settings")

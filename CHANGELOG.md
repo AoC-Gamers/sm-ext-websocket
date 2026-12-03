@@ -4,12 +4,20 @@
 
 ### Cambiado
 
+- Los servidores WebSocket limitan por defecto cada mensaje entrante a 64 KiB y
+  cada conexión a 32 callbacks de mensaje pendientes o en ejecución. Las propiedades
+  `MaxMessageBytes` y `MaxPendingMessagesPerClient` permiten ajustar cada límite
+  en ejecución o desactivarlo con cero. Al superar el límite se cierra esa conexión.
+
 - Los consumidores de texto y KeyValues compilan con `<websocket>` y funcionan sin
   instalar sm-ext-json. Al recompilar plugins que usan la API JSON, añade
   `#include <json>` antes de `#include <websocket>`. Se conservan los natives
   y los valores de los modos para los plugins ya compilados.
 
 ### Corregido
+
+- `SendMessageToClient` devuelve el resultado del envío local, incluido el fallo
+  de transporte cuando el identificador del cliente todavía existe.
 
 - La duración de una conexión sin hora de inicio registrada devuelve cero.
 

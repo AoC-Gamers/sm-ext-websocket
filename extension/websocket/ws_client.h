@@ -16,7 +16,7 @@ class WebSocketClient
 {
 public:
 	WebSocketClient(const char *url, uint8_t callbacktype);
-	explicit WebSocketClient(ix::WebSocket* existingSocket);
+	explicit WebSocketClient(std::shared_ptr<ix::WebSocket> existingSocket);
 	WebSocketClient(const WebSocketClient&) = delete;
 	WebSocketClient& operator=(const WebSocketClient&) = delete;
 	~WebSocketClient();
@@ -29,7 +29,7 @@ public:
 	void OnClose(ix::WebSocketCloseInfo closeInfo);
 	void OnError(ix::WebSocketErrorInfo errorInfo);
 
-	ix::WebSocket* m_webSocket;
+	std::shared_ptr<ix::WebSocket> m_webSocket;
 	Handle_t m_websocket_handle = BAD_HANDLE;
 	Handle_t m_json_handle = BAD_HANDLE;
 

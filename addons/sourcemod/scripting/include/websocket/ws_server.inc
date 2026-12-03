@@ -123,6 +123,7 @@ methodmap WebSocketServer < Handle
   *
   * @param clientId          client id
   * @param message           message to send
+  * @return                  True if the local transport accepted the send. Use an application acknowledgement to confirm peer processing.
   */
   public native bool SendMessageToClient(const char[] clientId, const char[] message);
 
@@ -235,6 +236,26 @@ methodmap WebSocketServer < Handle
   property bool HostnameValidation {
     public native get();
     public native set(bool enable);
+  }
+
+  /**
+  * Maximum decoded payload bytes per inbound data message, excluding the string terminator.
+  * Checked after transport reassembly and before queuing the SourceMod callback.
+  * Default 65536. Zero disables this limit. An oversized message closes its connection with code 1009.
+  */
+  property int MaxMessageBytes {
+    public native get();
+    public native set(int bytes);
+  }
+
+  /**
+  * Maximum message callbacks queued or executing for one connection. Default 32. Zero disables this limit.
+  * When full, the next message closes that connection with code 1008. Admitted callbacks still run.
+  * Changes to either limit apply to subsequent messages, including on existing connections.
+  */
+  property int MaxPendingMessagesPerClient {
+    public native get();
+    public native set(int count);
   }
 
   /**

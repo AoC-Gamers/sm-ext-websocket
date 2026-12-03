@@ -10,35 +10,35 @@ WebSocketServer::WebSocketServer(const std::string& host, int port, int addressF
 	addressFamily,
 	pingInterval)
 {
-	m_webSocketServer.setOnClientMessageCallback([this](std::shared_ptr<ix::ConnectionState> connectionState, ix::WebSocket& webSocket, const ix::WebSocketMessagePtr& msg) {
-		switch (msg->type)
-		{
-			case ix::WebSocketMessageType::Open:
-			{
-				OnOpen(msg->openInfo, connectionState);
-				break;
-			}
-			case ix::WebSocketMessageType::Message:
-			{
-				OnMessage(msg->str, connectionState, &webSocket);
-				break;
-			}
-			case ix::WebSocketMessageType::Close:
-			{
-				OnClose(msg->closeInfo, connectionState);
-				break;
-			}
-			case ix::WebSocketMessageType::Error:
-			{
-				OnError(msg->errorInfo, connectionState);
-				break;
-			}
-			case ix::WebSocketMessageType::Ping:
-			case ix::WebSocketMessageType::Pong:
-			case ix::WebSocketMessageType::Fragment:
-				break;
-		}
+	m_webSocketServer.setOnConnectionCallback([this](std::weak_ptr<ix::WebSocket> socket, std::shared_ptr<ix::ConnectionState> state) {
+		auto peer = std::make_shared<WsServerPeer>(socket, std::move(state));
+		// IX owns the socket throughout registration. The callback must not create an ownership cycle.
+		socket.lock()->setOnMessageCallback([this, peer](const ix::WebSocketMessagePtr& event) {
+			OnPeerEvent(peer, *event);
+		});
 	});
+}
+
+void WebSocketServer::OnPeerEvent(const std::shared_ptr<WsServerPeer>& peer, const ix::WebSocketMessage& event)
+{
+	switch (event.type) {
+		case ix::WebSocketMessageType::Open:
+			OnOpen(event.openInfo, peer->state);
+			break;
+		case ix::WebSocketMessageType::Message:
+			OnMessage(peer, event.str);
+			break;
+		case ix::WebSocketMessageType::Close:
+			OnClose(event.closeInfo, peer->state);
+			break;
+		case ix::WebSocketMessageType::Error:
+			OnError(event.errorInfo, peer->state);
+			break;
+		case ix::WebSocketMessageType::Ping:
+		case ix::WebSocketMessageType::Pong:
+		case ix::WebSocketMessageType::Fragment:
+			break;
+	}
 }
 
 WebSocketServer::~WebSocketServer()
@@ -53,14 +53,27 @@ WebSocketServer::~WebSocketServer()
 	if (pErrorForward) forwards->ReleaseForward(pErrorForward);
 }
 
-void WebSocketServer::OnMessage(const std::string& message, std::shared_ptr<ix::ConnectionState> connectionState, ix::WebSocket* client)
+void WebSocketServer::OnMessage(const std::shared_ptr<WsServerPeer>& peer, const std::string& message)
 {
-	if (!pMessageForward || !pMessageForward->GetFunctionCount())
-	{
+	auto client = peer->socket.lock();
+	if (!client || client->getReadyState() != ix::ReadyState::Open)
+		return;
+
+	const auto byteLimit = static_cast<size_t>(maxMessageBytes.load());
+	if (byteLimit && message.size() > byteLimit) {
+		client->close(1009, "Message exceeds byte limit");
 		return;
 	}
+	if (!pMessageForward || !pMessageForward->GetFunctionCount())
+		return;
 
-	g_TaskQueue.Push(std::make_unique<WsServerMessageTaskContext>(this, message, connectionState, client));
+	// IX serializes reads for each peer. Only the game thread can finish an admitted task.
+	const auto pendingLimit = static_cast<size_t>(maxPendingMessagesPerClient.load());
+	if (pendingLimit && peer->pending.load() >= pendingLimit) {
+		client->close(1008, "Too many pending messages");
+		return;
+	}
+	g_TaskQueue.Push(std::make_unique<WsServerMessageTaskContext>(this, message, peer, std::move(client)));
 }
 
 void WebSocketServer::OnOpen(ix::WebSocketOpenInfo openInfo, std::shared_ptr<ix::ConnectionState> connectionState)
@@ -101,11 +114,7 @@ void WebSocketServer::broadcastMessage(const std::string& message)
 bool WebSocketServer::sendToClient(const std::string& clientId, const std::string& message)
 {
 	auto client = m_webSocketServer.getClientById(clientId);
-	if (!client) return false;
-
-	client->send(message);
-
-	return true;
+	return client && client->send(message).success;
 }
 
 bool WebSocketServer::disconnectClient(const std::string& clientId)
@@ -161,19 +170,19 @@ void WsServerMessageTaskContext::OnCompleted()
 
 	{
 		std::lock_guard<std::mutex> lock(m_server->m_headersMutex);
-		auto it = m_server->m_connectionHeaders.find(m_connectionState->getId());
+		auto it = m_server->m_connectionHeaders.find(m_peer->state->getId());
 		if (it != m_server->m_connectionHeaders.end()) {
 			pWebSocketClient->m_headers = it->second;
 		}
 	}
 
-	std::string remoteAddress = WebSocketServer::GetRemoteAddress(m_connectionState);
+	std::string remoteAddress = WebSocketServer::GetRemoteAddress(m_peer->state);
 	m_server->pMessageForward->PushCell(m_server->m_webSocketServer_handle);
 	m_server->pMessageForward->PushCell(clientHandle);
 	m_server->pMessageForward->PushString(m_message.c_str());
 	m_server->pMessageForward->PushCell(m_message.length() + 1);
 	m_server->pMessageForward->PushString(remoteAddress.c_str());
-	m_server->pMessageForward->PushString(m_connectionState->getId().c_str());
+	m_server->pMessageForward->PushString(m_peer->state->getId().c_str());
 	m_server->pMessageForward->Execute(nullptr);
 
 	handlesys->FreeHandle(clientHandle, nullptr);
