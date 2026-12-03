@@ -7,7 +7,8 @@ from threading import Thread
 import unittest
 from urllib.parse import parse_qs
 
-CLIENT = sys.argv.pop(1)
+CLIENT = sys.argv[1:]
+del sys.argv[1:]
 
 
 class Receiver(BaseHTTPRequestHandler):
@@ -16,9 +17,11 @@ class Receiver(BaseHTTPRequestHandler):
     def receive(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.send_response(200)
-        self.send_header("Content-Length", "0")
+        self.send_header("X-Result", "ok")
+        self.send_header("Content-Length", "8")
         self.send_header("Connection", "close")
         self.end_headers()
+        self.wfile.write(b"received")
         self.server.requests.put((self.command, self.path, self.headers, body))
 
     do_GET = do_DELETE = do_POST = do_PUT = do_PATCH = receive
@@ -32,7 +35,8 @@ class HttpTest(unittest.TestCase):
             worker.start()
             try:
                 url = f"http://127.0.0.1:{server.server_port}/games"
-                for operation in ("GET", "DELETE", "POST", "PUT", "PATCH", "FORM"):
+                operations = ("GET", "DELETE", "FORM") if "--http" in CLIENT else ("GET", "DELETE", "POST", "PUT", "PATCH", "FORM")
+                for operation in operations:
                     with self.subTest(operation=operation):
                         self.check_request(server, url, operation)
             finally:
@@ -40,7 +44,7 @@ class HttpTest(unittest.TestCase):
                 worker.join()
 
     def check_request(self, server, url, operation):
-        with subprocess.Popen([CLIENT, url, operation], stdin=subprocess.PIPE) as client:
+        with subprocess.Popen([*CLIENT, url, operation], stdin=subprocess.PIPE) as client:
             try:
                 method, path, headers, body = server.requests.get(timeout=5)
             finally:

@@ -1,5 +1,5 @@
 #pragma once
-#include "extension.h"
+#include "sdk_services.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,9 +23,7 @@ public:
 	uint32_t GetPubVarsNum() override { std::abort(); }
 	int LocalToPhysAddr(cell_t, cell_t**) override { std::abort(); }
 	cell_t ThrowNativeErrorEx(int, const char*, ...) override { std::abort(); }
-	cell_t ThrowNativeError(const char*, ...) override { std::abort(); }
 	IPluginFunction* GetFunctionByName(const char*) override { std::abort(); }
-	IPluginFunction* GetFunctionById(funcid_t) override { std::abort(); }
 	cell_t* GetNullRef(SP_NULL_TYPE) override { std::abort(); }
 	int LocalToStringNULL(cell_t, char**) override { std::abort(); }
 	bool IsInExec() override { std::abort(); }
@@ -96,7 +94,7 @@ public:
 	cell_t Call(const std::string& name, std::initializer_list<cell_t> args) {
 		std::vector<cell_t> params{static_cast<cell_t>(args.size())};
 		params.insert(params.end(), args);
-		for (const auto table : {ws_natives, ws_natives_server}) {
+		for (const auto table : {ws_natives, ws_natives_server, http_natives}) {
 			for (auto native = table; native->name; ++native) {
 				if (name == native->name)
 					return native->func(this, params.data());
@@ -122,12 +120,24 @@ public:
 		return SP_ERROR_NONE;
 	}
 
-	void ReportError(const char* fmt, ...) override {
-		char message[512];
+	static constexpr funcid_t callbackId = 1;
+	IPluginFunction* GetFunctionById(funcid_t id) override { return id == callbackId ? &callback : nullptr; }
+	cell_t ThrowNativeError(const char* fmt, ...) override {
 		va_list args;
 		va_start(args, fmt);
-		std::vsnprintf(message, sizeof(message), fmt, args);
+		ReportErrorVA(fmt, args);
 		va_end(args);
+		return 0;
+	}
+	void ReportError(const char* fmt, ...) override {
+		va_list args;
+		va_start(args, fmt);
+		ReportErrorVA(fmt, args);
+		va_end(args);
+	}
+	void ReportErrorVA(const char* fmt, va_list args) override {
+		char message[512];
+		std::vsnprintf(message, sizeof(message), fmt, args);
 		error = message;
 	}
 	std::string error;
@@ -142,5 +152,6 @@ public:
 	IdentityToken_t* GetIdentity() override { return nullptr; }
 #endif
 private:
+	TestPluginFunction callback;
 	std::map<cell_t, std::string> strings;
 };

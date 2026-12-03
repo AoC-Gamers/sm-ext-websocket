@@ -89,6 +89,10 @@ los sockets, intercambiar documentos y consultar cabeceras y estadísticas. Veri
 el destinatario, el tamaño del mensaje en bytes y la caducidad del handle temporal.
 Otro escenario comprueba la configuración del cliente y del servidor, incluidos los
 tiempos de espera y los errores por reconexión deshabilitada o tipo de handle incorrecto.
+La suite verifica el registro, la sustitución y la liberación de callbacks, los datos
+binarios vacíos y con bytes nulos, las rutas de certificados TLS y la carga sin proveedor JSON.
+En HTTP, un servidor local recibe GET, DELETE y formularios. Las pruebas comprueban
+el estado, cuerpo y cabeceras de la respuesta en el callback y la liberación del handle.
 Después del build Linux del SDK, usa `make test-websocket-linux SM=sm1.12` o
 `make test-http-linux SM=sm1.12` para repetir cada prueba por separado.
 La prueba en SRCDS se ejecuta aparte de la medición de cobertura.

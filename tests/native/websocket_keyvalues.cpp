@@ -1,5 +1,4 @@
-#include "websocket_services.h"
-#include "plugin_context.h"
+#include "native_contracts.h"
 
 #include <chrono>
 #include <iostream>
@@ -31,7 +30,7 @@ struct ServerCallbacks
 	RecordingForward open, messages, close;
 };
 
-cell_t Listen(NativeContext& ctx, WebSocketHandles& handles, ServerCallbacks& callbacks)
+cell_t Listen(NativeContext& ctx, TestHandles& handles, ServerCallbacks& callbacks)
 {
 	// IXWebSocket reports the configured port even when binding port zero.
 	// Bind directly, retrying another high port in case of concurrent tests.
@@ -63,19 +62,19 @@ void CheckMessage(const Arguments& args, cell_t handle, const std::string& paylo
 	Check(args == expected, "Wrong client handle, KeyValues bytes or buffer size");
 }
 
-void Exchange(WebSocketHandles& handles)
+void Exchange(TestHandles& handles)
 {
 	ServerCallbacks callbacks;
 	RecordingForward firstMessages, secondMessages, clientOpen, clientClose;
 	NativeContext ctx;
-	const SocketHandle listener(Listen(ctx, handles, callbacks));
+	const OwnedHandle listener(Listen(ctx, handles, callbacks));
 	const auto serverId = listener.value;
 	auto& server = handles.Server(serverId);
 	handles.released.clear(); // A bind retry may have released an unused listener.
 
 	const auto url = ctx.String("ws://127.0.0.1:" + std::to_string(server.m_webSocketServer.getPort()));
-	const SocketHandle firstHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
-	const SocketHandle secondHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	const OwnedHandle firstHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	const OwnedHandle secondHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
 	const auto firstSocket = firstHandle.value;
 	const auto secondSocket = secondHandle.value;
 	auto& first = handles.Client(firstSocket);
@@ -87,6 +86,7 @@ void Exchange(WebSocketHandles& handles)
 	Check(ctx.Call("WebSocket.AutoReconnect.set", {secondSocket, 0}), "Could not disable reconnect before server-side close");
 	const auto header = ctx.String("X-Client");
 	Check(ctx.Call("WebSocket.SetHeader", {firstSocket, header, ctx.String("first")}), "Could not set client header");
+	const auto start = std::chrono::steady_clock::now();
 	Check(ctx.Call("WebSocket.Connect", {firstSocket}), "Could not start first client");
 	PumpUntil([&] { return callbacks.open.calls.size() == 1 && clientOpen.calls.size() == 1; });
 	Check(clientOpen.calls.front() == Arguments{firstSocket}, "Wrong client open callback");
@@ -145,6 +145,10 @@ void Exchange(WebSocketHandles& handles)
 	      ctx.Call("WebSocket.MessagesReceived.get", {firstSocket}) == 2, "Incorrect message counts for first client");
 	Check(ctx.Call("WebSocket.BytesSent.get", {firstSocket}) > 0 && ctx.Call("WebSocket.BytesReceived.get", {firstSocket}) > 0,
 	      "Transferred bytes were not recorded");
+	PumpUntil([&] { return ctx.Call("WebSocket.ConnectionDuration.get", {firstSocket}) >= 1; });
+	const auto duration = ctx.Call("WebSocket.ConnectionDuration.get", {firstSocket});
+	const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start);
+	Check(duration <= elapsed.count(), "Connection duration exceeds time since Connect");
 	Check(ctx.Call("WebSocket.ResetStats", {firstSocket}) &&
 	      !ctx.Call("WebSocket.MessagesSent.get", {firstSocket}) && !ctx.Call("WebSocket.BytesReceived.get", {firstSocket}),
 	      "Reset did not clear counters");
@@ -183,8 +187,8 @@ void CheckOptions(NativeContext& ctx, const std::string& prefix, cell_t handle,
 void SocketOptions()
 {
 	NativeContext ctx;
-	const SocketHandle client(ctx.Call("WebSocket.WebSocket", {ctx.String("ws://127.0.0.1"), WebSocket_STRING}));
-	const SocketHandle server(ctx.Call("WebSocketServer.WebSocketServer", {ctx.String("127.0.0.1"), 0, 0, 0}));
+	const OwnedHandle client(ctx.Call("WebSocket.WebSocket", {ctx.String("ws://127.0.0.1"), WebSocket_STRING}));
+	const OwnedHandle server(ctx.Call("WebSocketServer.WebSocketServer", {ctx.String("127.0.0.1"), 0, 0, 0}));
 	CheckOptions(ctx, "WebSocket.", client.value, {{"AutoReconnect", 1}, {"MinReconnectWait", 200},
 	             {"MaxReconnectWait", 900}, {"HandshakeTimeout", 14}, {"PingInterval", 23},
 	             {"PingTimeout", 31}, {"IdleTimeout", 42}, {"SendTimeout", 53}, {"CloseTimeout", 64}});
@@ -208,19 +212,35 @@ int main(int argc, char** argv)
 {
 	TestExtension extension;
 	TestForwards manager;
-	WebSocketHandles clients;
+	TestHandles clients;
 	myself = &extension;
 	forwards = &manager;
 	handlesys = &clients;
-	g_htWsClient = 1;
-	g_htWsServer = 2;
+	TestSourceMod core;
+	TestShares shares;
+	smutils = &core;
+	sharesys = &shares;
+	core.gamePath = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
+
 	try {
+		Check(g_WebsocketExt.SDK_OnLoad(nullptr, 0, false), "Extension load failed");
+		Check(shares.tables == std::vector<const sp_nativeinfo_t*>{ws_natives, ws_natives_server, http_natives} &&
+		      shares.library == "websocket" && core.frame, "Missing extension registrations");
+		core.frame(false);
 		if (argc == 1)
 			Exchange(clients);
 		else if (argc == 2 && std::string(argv[1]) == "--options")
 			SocketOptions();
+		else if (argc == 2 && std::string(argv[1]) == "--settings")
+			TestTransportSettings(clients, core);
+		else if (argc == 2 && std::string(argv[1]) == "--callbacks")
+			TestCallbackRegistration(clients, manager, core, shares);
+		else if (argc == 4 && std::string(argv[1]) == "--http")
+			TestHttpDelivery(clients, argv[2], argv[3]);
 		else
 			throw std::runtime_error("Unknown test scenario");
+		g_WebsocketExt.SDK_OnUnload();
+		Check(clients.types.empty() && manager.owned.empty() && !core.frame, "Extension cleanup incomplete");
 	} catch (const std::exception& error) {
 		std::cerr << error.what() << '\n';
 		return 1;

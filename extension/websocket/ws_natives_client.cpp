@@ -569,7 +569,10 @@ static cell_t ws_ConnectionDuration(IPluginContext *pContext, const cell_t *para
 	WebSocketClient* pWebSocketClient = GetWsPointer(pContext, params[1]);
 	if (!pWebSocketClient) return 0;
 
-	return static_cast<cell_t>(pWebSocketClient->m_webSocket->getStats().connectionDurationSecs());
+	const auto& stats = pWebSocketClient->m_webSocket->getStats();
+	if (stats.connectionStartTime == std::chrono::steady_clock::time_point{})
+		return 0;
+	return static_cast<cell_t>(stats.connectionDurationSecs());
 }
 
 static cell_t ws_PingsSent(IPluginContext *pContext, const cell_t *params)

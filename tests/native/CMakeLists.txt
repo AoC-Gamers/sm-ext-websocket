@@ -39,12 +39,16 @@ if(TRANSPORT_TEST_SDK OR HTTP_TEST_SDK)
     target_link_libraries(http_client_test PRIVATE transport_sdk)
 
     file(GLOB_RECURSE extension_sources CONFIGURE_DEPENDS "${root}/extension/*.cpp")
-    add_executable(websocket_keyvalues_test websocket_keyvalues.cpp
+    add_executable(extension_native_test websocket_keyvalues.cpp native_contracts.cpp
         ${extension_sources} "${sdk}/public/smsdk_ext.cpp")
-    target_link_libraries(websocket_keyvalues_test PRIVATE transport_sdk)
-    add_test(NAME websocket_keyvalues COMMAND websocket_keyvalues_test)
-    add_test(NAME websocket_native_options COMMAND websocket_keyvalues_test --options)
-    set_tests_properties(websocket_keyvalues websocket_native_options PROPERTIES TIMEOUT 30)
+    target_link_libraries(extension_native_test PRIVATE transport_sdk)
+    add_test(NAME websocket_keyvalues COMMAND extension_native_test)
+    add_test(NAME websocket_native_options COMMAND extension_native_test --options)
+    add_test(NAME websocket_settings COMMAND extension_native_test --settings)
+    add_test(NAME websocket_callbacks COMMAND extension_native_test --callbacks)
+    add_test(NAME http_native_loopback COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/http_loopback.py" $<TARGET_FILE:extension_native_test> --http)
+    set_tests_properties(http_native_loopback websocket_settings websocket_callbacks websocket_keyvalues websocket_native_options PROPERTIES TIMEOUT 30)
     add_test(NAME http_loopback COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_loopback.py" $<TARGET_FILE:http_client_test>)
     set_tests_properties(http_loopback PROPERTIES TIMEOUT 45)

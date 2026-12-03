@@ -11,6 +11,8 @@
 
 ### Corregido
 
+- La duración de una conexión sin hora de inicio registrada devuelve cero.
+
 - El cliente conserva el intervalo de ping al cambiar otro tiempo de espera.
 
 - Las operaciones JSON verifican la versión de la interfaz nativa del proveedor

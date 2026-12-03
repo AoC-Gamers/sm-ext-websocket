@@ -3,6 +3,8 @@
 #pragma once
 #include "websocket/ws_client.h"
 #include "websocket/ws_server.h"
+#include "http/http_request.h"
+#include <cstdarg>
 
 #include <cstdlib>
 #include <functional>
@@ -11,14 +13,16 @@
 #include <variant>
 #include <vector>
 
-using Arguments = std::vector<std::variant<cell_t, std::string>>;
+using Arguments = std::vector<std::variant<cell_t, std::string, std::vector<cell_t>>>;
 
 class RecordingForward final : public IChangeableForward
 {
 public:
 	std::vector<Arguments> calls;
+	std::vector<ParamType> signature;
+	bool bound = true;
 	std::function<void(const Arguments&)> onExecute;
-	unsigned int GetFunctionCount() override { return 1; }
+	unsigned int GetFunctionCount() override { return bound ? 1 : 0; }
 	int PushCell(cell_t cell) override { arguments.emplace_back(cell); return 0; }
 	int PushString(const char* text) override { arguments.emplace_back(text); return 0; }
 	int Execute(cell_t*, IForwardFilter*) override {
@@ -31,7 +35,10 @@ public:
 
 	const char* GetForwardName() override { return "loopback"; }
 	ExecType GetExecType() override { return ET_Ignore; }
-	int PushArray(cell_t*, unsigned int, int) override { std::abort(); }
+	int PushArray(cell_t* data, unsigned int size, int) override {
+		arguments.emplace_back(std::vector<cell_t>(data, data + size));
+		return 0;
+	}
 	int PushCellByRef(cell_t*, int) override { std::abort(); }
 	int PushFloat(float) override { std::abort(); }
 	int PushFloatByRef(float*, int) override { std::abort(); }
@@ -39,7 +46,10 @@ public:
 	void Cancel() override { std::abort(); }
 	bool RemoveFunction(IPluginFunction*) override { std::abort(); }
 	unsigned int RemoveFunctionsOfPlugin(IPlugin*) override { std::abort(); }
-	bool AddFunction(IPluginFunction*) override { std::abort(); }
+	bool AddFunction(IPluginFunction* fn) override {
+		bound = fn != nullptr;
+		return bound;
+	}
 	bool AddFunction(IPluginContext*, funcid_t) override { std::abort(); }
 	bool RemoveFunction(IPluginContext*, funcid_t) override { std::abort(); }
 #if SMINTERFACE_EXTENSIONAPI_VERSION >= 11
@@ -67,79 +77,103 @@ public:
 class TestForwards final : public IForwardManager
 {
 public:
-	void ReleaseForward(IForward*) override {} // Recording forwards belong to the fixture.
+	std::map<IForward*, std::unique_ptr<RecordingForward>> owned;
+	void ReleaseForward(IForward* forward) override { owned.erase(forward); }
 	IForward* CreateForward(const char*, ExecType, unsigned int, const ParamType*, ...) override { std::abort(); }
-	IChangeableForward* CreateForwardEx(const char*, ExecType, int, const ParamType*, ...) override { std::abort(); }
+	IChangeableForward* CreateForwardEx(const char*, ExecType type, int count, const ParamType* types, ...) override {
+		if (type != ET_Ignore || types)
+			std::abort();
+		auto forward = std::make_unique<RecordingForward>();
+		forward->bound = false;
+		va_list args;
+		va_start(args, types);
+		for (int i = 0; i < count; ++i)
+			forward->signature.push_back(static_cast<ParamType>(va_arg(args, int)));
+		va_end(args);
+		auto* result = forward.get();
+		owned.emplace(result, std::move(forward));
+		return result;
+	}
 	IForward* FindForward(const char*, IChangeableForward**) override { std::abort(); }
 };
 
-class WebSocketHandles final : public IHandleSys
+class TestHandles final : public IHandleSys
 {
 public:
 	std::vector<Handle_t> released;
-	WebSocketClient& Client(Handle_t handle) const { return *clients.at(handle); }
-	WebSocketServer& Server(Handle_t handle) const { return *servers.at(handle); }
+	std::map<HandleType_t, IHandleTypeDispatch*> types;
+	WebSocketClient& Client(Handle_t handle) const { return RequireObject<WebSocketClient>(handle, g_htWsClient); }
+	WebSocketServer& Server(Handle_t handle) const { return RequireObject<WebSocketServer>(handle, g_htWsServer); }
+	HttpRequest& Request(Handle_t handle) const { return RequireObject<HttpRequest>(handle, g_htHttp); }
 
-	Handle_t CreateHandleEx(HandleType_t type, void* object, const HandleSecurity*,
-	                        const HandleAccess*, HandleError* error) override {
+	Handle_t CreateHandleEx(HandleType_t type, void* object, const HandleSecurity*, const HandleAccess*, HandleError* error) override {
+		if (!object || !types.count(type))
+			throw std::runtime_error("Unexpected handle type or object");
 		const auto handle = ++next;
-		if (type == g_htWsClient && object)
-			clients.emplace(handle, static_cast<WebSocketClient*>(object));
-		else if (type == g_htWsServer && object)
-			servers.emplace(handle, static_cast<WebSocketServer*>(object));
-		else
-			throw std::runtime_error("Unexpected WebSocket handle type");
+		objects.emplace(handle, std::make_pair(type, object));
 		*error = HandleError_None;
 		return handle;
 	}
-
 	HandleError ReadHandle(Handle_t handle, HandleType_t type, const HandleSecurity*, void** out) override {
-		if (type == g_htWsClient && clients.count(handle))
-			*out = clients.at(handle);
-		else if (type == g_htWsServer && servers.count(handle))
-			*out = servers.at(handle);
-		else
-			return HandleError_Type;
-		return HandleError_None;
+		*out = Object(handle, type);
+		return *out ? HandleError_None : HandleError_Type;
 	}
-
 	HandleError FreeHandle(Handle_t handle, const HandleSecurity*) override {
-		if (auto client = clients.extract(handle))
-			g_WsClientHandler.OnHandleDestroy(g_htWsClient, client.mapped());
-		else if (auto server = servers.extract(handle))
-			g_WsServerHandler.OnHandleDestroy(g_htWsServer, server.mapped());
-		else
-			throw std::runtime_error("Unknown WebSocket handle");
+		auto entry = objects.extract(handle);
+		if (!entry)
+			throw std::runtime_error("Unknown handle");
+		const auto [type, object] = entry.mapped();
+		types.at(type)->OnHandleDestroy(type, object);
 		released.push_back(handle);
 		return HandleError_None;
 	}
 
-	HandleType_t CreateType(const char*, IHandleTypeDispatch*, HandleType_t, const TypeAccess*,
-	                        const HandleAccess*, IdentityToken_t*, HandleError*) override { std::abort(); }
-	bool RemoveType(HandleType_t, IdentityToken_t*) override { std::abort(); }
+	HandleType_t CreateType(const char*, IHandleTypeDispatch* dispatch, HandleType_t, const TypeAccess*,
+	                        const HandleAccess*, IdentityToken_t*, HandleError*) override {
+		const auto type = ++nextType;
+		types.emplace(type, dispatch);
+		return type;
+	}
+	bool RemoveType(HandleType_t type, IdentityToken_t*) override {
+		if (!objects.empty())
+			throw std::runtime_error("Leaked test handles at unload");
+		return types.erase(type) == 1;
+	}
 	bool FindHandleType(const char*, HandleType_t*) override { std::abort(); }
 	Handle_t CreateHandle(HandleType_t, void*, IdentityToken_t*, IdentityToken_t*, HandleError*) override { std::abort(); }
 	HandleError CloneHandle(Handle_t, Handle_t*, IdentityToken_t*, const HandleSecurity*) override { std::abort(); }
-	bool InitAccessDefaults(TypeAccess*, HandleAccess*) override { std::abort(); }
+	bool InitAccessDefaults(TypeAccess*, HandleAccess* access) override { *access = {}; return true; }
 	Handle_t FastCloneHandle(Handle_t) override { std::abort(); }
 	bool TypeCheck(HandleType_t, HandleType_t) override { std::abort(); }
 
 private:
 	Handle_t next = 100;
-	std::map<Handle_t, WebSocketClient*> clients;
-	std::map<Handle_t, WebSocketServer*> servers;
+	HandleType_t nextType = 0;
+	std::map<Handle_t, std::pair<HandleType_t, void*>> objects;
+	template <typename T>
+	T& RequireObject(Handle_t handle, HandleType_t type) const {
+		auto* object = static_cast<T*>(Object(handle, type));
+		if (!object)
+			throw std::runtime_error("Unknown handle or wrong object type");
+		return *object;
+	}
+
+	void* Object(Handle_t handle, HandleType_t type) const {
+		auto it = objects.find(handle);
+		return it != objects.end() && it->second.first == type ? it->second.second : nullptr;
+	}
 };
 
 // Match plugin handle lifetime, including cleanup on a failed assertion.
-class SocketHandle
+class OwnedHandle
 {
 public:
-	explicit SocketHandle(cell_t handle) : value(handle) {
+	explicit OwnedHandle(cell_t handle) : value(handle) {
 		if (!value)
-			throw std::runtime_error("Could not create socket handle");
+			throw std::runtime_error("Could not create extension handle");
 	}
-	~SocketHandle() { handlesys->FreeHandle(value, nullptr); }
-	SocketHandle(const SocketHandle&) = delete;
-	SocketHandle& operator=(const SocketHandle&) = delete;
+	~OwnedHandle() { handlesys->FreeHandle(value, nullptr); }
+	OwnedHandle(const OwnedHandle&) = delete;
+	OwnedHandle& operator=(const OwnedHandle&) = delete;
 	const cell_t value;
 };

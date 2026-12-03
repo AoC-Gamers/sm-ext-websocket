@@ -8,7 +8,8 @@ SM ?= sm1.12
 JOBS ?= 4
 PLATFORMS := linux windows
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-.PHONY: help test test-ci test-http-linux test-websocket-linux sonar sonar-coverage sonar-cppcheck $(foreach p,$(PLATFORMS),deps-exts-$(p) build-exts-$(p) package-exts-$(p) validate-artifact-$(p) release-$(p))
+TRANSPORT_TEST_BUILD := $(ROOT)/.build/tests/transport/$(SM)
+.PHONY: help test test-ci build-transport-tests test-http-linux test-websocket-linux sonar sonar-coverage sonar-cppcheck $(foreach p,$(PLATFORMS),deps-exts-$(p) build-exts-$(p) package-exts-$(p) validate-artifact-$(p) release-$(p))
 
 help:
 	@echo "Choose SM=sm1.12 or sm1.13. Both architectures are built."
@@ -36,10 +37,12 @@ test test-ci:
 	ctest --test-dir "$(ROOT)/.build/tests/native" -C Debug --output-on-failure
 	$(PYTHON) -m unittest discover -s "$(ROOT)/tests/python" -v
 
-test-http-linux test-websocket-linux:
-	cmake -S "$(ROOT)/tests/native" -B "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" -DTRANSPORT_TEST_SDK=$(SM)
-	cmake --build "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" --parallel $(JOBS) --target $(if $(filter test-http-linux,$@),http_client_test,websocket_keyvalues_test)
-	ctest --test-dir "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" -R $(if $(filter test-http-linux,$@),http_loopback,^websocket_) --output-on-failure
+build-transport-tests:
+	cmake -S "$(ROOT)/tests/native" -B "$(TRANSPORT_TEST_BUILD)" -DTRANSPORT_TEST_SDK=$(SM)
+	cmake --build "$(TRANSPORT_TEST_BUILD)" --parallel $(JOBS) --target http_client_test extension_native_test
+
+test-http-linux test-websocket-linux: build-transport-tests
+	ctest --test-dir "$(TRANSPORT_TEST_BUILD)" -R "^$(patsubst test-%-linux,%,$@)_" --output-on-failure
 
 sonar-coverage:
 	$(PYTHON) "$(ROOT)/scripts/tools/make_sonar.py" coverage --sdk "$(SM)" --compile-commands "$(ROOT)/.build/linux/$(SM)/compile_commands.json"
