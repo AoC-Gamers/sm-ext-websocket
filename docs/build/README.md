@@ -1,0 +1,59 @@
+# Compilación y distribución
+
+Se necesitan Git, Python 3.9 o superior y GNU Make. En Debian/Ubuntu prepara un
+compilador C++17 multilib, binutils y las cabeceras y bibliotecas OpenSSL de
+ambas arquitecturas (`g++-multilib libssl-dev libssl-dev:i386` con i386
+habilitado). En Windows usa Visual Studio con MSVC para x86 y x64 y el Windows
+SDK. Las bibliotecas OpenSSL de Windows están en `third_party/openssl/`.
+
+Desde la raíz, para Linux:
+
+```sh
+make deps-exts-linux SM=sm1.12
+make build-exts-linux SM=sm1.12
+make test
+make package-exts-linux SM=sm1.12
+make validate-artifact-linux SM=sm1.12
+make release-linux SM=sm1.12
+```
+
+Para Windows usa el sufijo `windows`. Cambia `SM` a `sm1.13` para la segunda
+variante. Cada compilación produce los módulos x86 y x64. `JOBS` controla
+el paralelismo de AMBuild. Las fases son explícitas y la compilación es offline
+después de preparar las dependencias.
+
+Para compilar también los cinco ejemplos, usa `make build-test-smx` con
+`SPCOMP` apuntando al compilador de la distribución SourceMod y `JSON_INCLUDE`
+al directorio del proveedor que contiene `json.inc`. Los SMX quedan en
+`.build/examples/`.
+
+## Dependencias y artefactos
+
+Las revisiones exactas de SourceMod y AMBuild se mantienen en
+[`scripts/deps/versions.json`](../../scripts/deps/versions.json). El SDK selecciona
+sus versiones de AMTL y SourcePawn. Git fija zlib y el fork
+ProjectSky/IXWebSocket en los submódulos. Este último implementa las opciones de
+proxy y el pool de conexiones usados por la extensión. Las cabeceras OpenSSL
+versionadas para Windows indican 3.4.0; en Linux la versión procede del sistema.
+
+AMBuild escribe en `.build/<sistema>/<sdk>/`. El mapa
+[`package-map.json`](../../scripts/package/package-map.json) declara los includes
+y documentos del instalador. El empaquetado comprueba los encabezados ELF o PE,
+la arquitectura y el contenido del staging. El release local vuelve a leer los
+miembros del ZIP y compara los bytes con sus fuentes antes de dejarlo en `dist/`.
+Los ejemplos, SDK y herramientas de análisis están fuera del instalador.
+
+## CI y análisis local
+
+CI prepara las fuentes fijadas y compila las cuatro combinaciones de sistema
+y SDK. El empaquetado consume la salida de cada compilación. Un push a `main`
+publica los cuatro ZIP en el tag indicado por `SMEXT_CONF_VERSION`, conservando
+el nombre histórico `sm-ext-websocket-{linux,win}-{sdk}-{sha7}.zip`. Los push a `develop`, los pull
+requests y las ejecuciones manuales validan el paquete. Los runners del proyecto
+se seleccionan con `L4D2_EXT_LINUX_RUNNER` y `L4D2_EXT_WINDOWS_RUNNER`.
+
+Para análisis local, compila Linux y ejecuta `make sonar-cppcheck` con Cppcheck
+en PATH. El adaptador usa las órdenes x86 del build y las macros del compilador.
+`make sonar` ejecuta además SonarScanner con el proyecto y servidor configurados.
+Copia `.env.example` a `.env` y configura el token mediante el entorno o
+`.env.secret` con permisos privados. Las variables del proceso tienen prioridad.

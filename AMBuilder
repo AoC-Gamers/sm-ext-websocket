@@ -9,19 +9,19 @@ for cxx in builder.targets:
   arch = binary.compiler.target.arch
 
   binary.sources += [
-    'src/extension.cpp',
-    'src/ws_client.cpp',
-    'src/ws_server.cpp',
-    'src/http_request.cpp',
-    'src/http_natives.cpp',
-    'src/ws_natives_client.cpp',
-    'src/ws_natives_server.cpp',
+    'extension/extension.cpp',
+    'extension/ws_client.cpp',
+    'extension/ws_server.cpp',
+    'extension/http_request.cpp',
+    'extension/http_natives.cpp',
+    'extension/ws_natives_client.cpp',
+    'extension/ws_natives_server.cpp',
     os.path.join(Extension.sm_root, 'public', 'smsdk_ext.cpp'),
   ]
 
   binary.compiler.includes += [
-    os.path.join(builder.sourcePath, 'src'),
-    os.path.join(builder.sourcePath, 'public'),
+    os.path.join(builder.sourcePath, 'extension'),
+    os.path.join(builder.sourcePath, 'extension', 'public'),
     os.path.join(builder.sourcePath, 'third_party', 'ixwebsocket', 'ixwebsocket'),
     os.path.join(builder.sourcePath, 'third_party', 'zlib'),
   ]

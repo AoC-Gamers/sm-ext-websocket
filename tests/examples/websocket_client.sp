@@ -24,8 +24,9 @@ Action ws_start(int args)
   g_hWS.SetMessageCallback(onMessage);
   g_hWS.SetOpenCallback(onOpen);
   g_hWS.SetCloseCallback(onClose);
-  g_hWS.SetErrorCallback(onError)
+  g_hWS.SetErrorCallback(onError);
   g_hWS.Connect();
+  return Plugin_Handled;
 }
 
 Action ws_close(int args)

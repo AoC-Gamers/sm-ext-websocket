@@ -1,2 +1,8 @@
-build/
-.vscode/
+/build/
+/.vscode/
+/.deps/
+/.build/
+/dist/
+/.env
+/.env.secret
+__pycache__/

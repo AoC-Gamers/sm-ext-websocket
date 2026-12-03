@@ -1,147 +1,168 @@
-name: build
+name: Build sm-ext-websocket
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - "main"
-    paths:
-      - "src/**"
-      - "third_party/**"
+    branches: [main, develop]
   pull_request:
-    paths:
-      - "src/**"
-      - "third_party/**"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  runners:
+    runs-on: ubuntu-22.04
+    outputs:
+      linux: ${{ steps.labels.outputs.linux }}
+      windows: ${{ steps.labels.outputs.windows }}
+    steps:
+      - id: labels
+        shell: bash
+        env:
+          LINUX: ${{ vars.L4D2_EXT_LINUX_RUNNER }}
+          WINDOWS: ${{ vars.L4D2_EXT_WINDOWS_RUNNER }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            LINUX=ubuntu-22.04
+            WINDOWS=windows-latest
+          fi
+          emit_label() {
+            local platform="$1" label="$2"
+            if [[ -z "${label//[[:space:]]/}" ]]; then
+              echo "::error::Missing L4D2_EXT_${platform}_RUNNER"
+              exit 1
+            fi
+            printf '%s=%s\n' "${platform,,}" "$label" >> "$GITHUB_OUTPUT"
+          }
+          emit_label LINUX "$LINUX"
+          emit_label WINDOWS "$WINDOWS"
+
+  dependencies:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        sdk: [sm1.12, sm1.13]
+    env:
+      SM: ${{ matrix.sdk }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: make deps-exts-linux
+      - name: Prepare the portable SDK and AMBuild sources
+        run: |
+          tar --exclude=.git -czf deps.tgz -C .deps ambuild/ambuild2 ambuild/scripts \
+            "$SM/public" "$SM/sourcepawn/include"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deps-${{ matrix.sdk }}
+          path: deps.tgz
+          retention-days: 1
+
   build:
-    name: build on ${{ matrix.os_short }} (${{ matrix.sm.label }})
-    runs-on: ${{ matrix.os }}
+    needs: [runners, dependencies]
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04]
-        sm:
-          - label: sm1.13
-            ref: master
-          - label: sm1.12
-            ref: "1.12-dev"
-        include:
-          - os: windows-latest
-            os_short: win
-
-          - os: ubuntu-22.04
-            os_short: linux
-
-    steps:
-      - name: Prepare env
+        platform: [linux, windows]
+        sdk: [sm1.12, sm1.13]
+    runs-on: ${{ needs.runners.outputs[matrix.platform] }}
+    defaults:
+      run:
         shell: bash
-        run: |
-          echo "GITHUB_SHA_SHORT=${GITHUB_SHA::7}" >> $GITHUB_ENV
-
-      - name: Install (Linux)
-        if: runner.os == 'Linux'
+    env:
+      SM: ${{ matrix.sdk }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: deps-${{ matrix.sdk }}
+      - run: mkdir -p .deps && tar -xzf deps.tgz -C .deps
+      - name: Install Linux toolchain
+        if: matrix.platform == 'linux'
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install -y clang g++-multilib libssl-dev libssl-dev:i386
-          echo "CC=clang" >> $GITHUB_ENV
-          echo "CXX=clang++" >> $GITHUB_ENV
-
-      - name: Getting SourceMod
-        uses: actions/checkout@v7
-        with:
-          repository: alliedmodders/sourcemod
-          ref: ${{ matrix.sm.ref }}
-          path: sourcemod
-          submodules: recursive
-          fetch-depth: 1
-
-      - name: Setting up Python and AMBuild
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.14'
-          cache: 'pip'
-
-      - name: Install AMBuild
-        run: pip install git+https://github.com/alliedmodders/ambuild
-
-      - name: Getting own repository
-        uses: actions/checkout@v7
-        with:
-          path: extension
-          submodules: recursive
-
+          echo CC=clang >> "$GITHUB_ENV"
+          echo CXX=clang++ >> "$GITHUB_ENV"
       - uses: microsoft/setup-msbuild@v3
-        if: runner.os == 'Windows'
+        if: matrix.platform == 'windows'
+      - run: make test-ci
+      - run: make "build-exts-$PLATFORM"
+      - run: tar -czf build.tgz -C ".build/$PLATFORM/$SM" complete.json package
+      - uses: actions/upload-artifact@v7
         with:
-          msbuild-architecture: x64
+          name: build-${{ matrix.platform }}-${{ matrix.sdk }}
+          path: build.tgz
+          retention-days: 1
 
-      - name: Compiling ${{ github.event.repository.name }} files
-        working-directory: extension
-        run: |
-          mkdir build
-          cd build
-          python ../configure.py --enable-optimize --symbol-files --sm-path="${{ github.workspace }}/sourcemod" --targets=x64,x86
-          ambuild
-
-      - name: Uploading package
-        uses: actions/upload-artifact@v7
+  package:
+    needs: build
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        platform: [linux, windows]
+        sdk: [sm1.12, sm1.13]
+    env:
+      SM: ${{ matrix.sdk }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: sm-ext-websocket-${{ matrix.os_short }}-${{ matrix.sm.label }}-${{ env.GITHUB_SHA_SHORT }}
-          path: extension/build/package
+          submodules: recursive
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.platform }}-${{ matrix.sdk }}
+      - run: |
+          build_dir=".build/$PLATFORM/$SM"
+          mkdir -p "$build_dir"
+          tar -xzf build.tgz -C "$build_dir"
+          make "package-exts-$PLATFORM"
+          make "validate-artifact-$PLATFORM"
+          make "release-$PLATFORM"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zip-${{ matrix.platform }}-${{ matrix.sdk }}
+          path: dist/*.zip
+          if-no-files-found: error
           retention-days: 5
 
-  create-release:
-    needs: build
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push'
-
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-22.04
+    concurrency: sm-ext-websocket-publish
+    permissions:
+      contents: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          path: extension
-          sparse-checkout: |
-            src/smsdk_config.h
-
-      - name: Get version from smsdk_config.h
-        id: get_version
+          pattern: zip-*
+          path: dist
+          merge-multiple: true
+      - name: Read the extension version and check all four archives
+        id: release
         run: |
-          VERSION=$(grep '#define SMEXT_CONF_VERSION' extension/src/smsdk_config.h | awk -F '"' '{print $2}')
-          if [ -z "$VERSION" ]; then
-            echo "Error: Could not find version in smsdk_config.h"
-            exit 1
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Generate Release Notes
-        run: echo "${{ github.event.head_commit.message }}" >> release_notes.md
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-
-      - name: Create Release Archives
-        run: |
-          cd artifacts
-          for dir in sm-ext-websocket-*; do
-            7z a "../${dir}.zip" "./${dir}/"*
+          version=$(awk -F'"' '/^#define SMEXT_CONF_VERSION[[:space:]]/ {print $2}' extension/smsdk_config.h)
+          test -n "$version"
+          for platform in linux win; do
+            for sdk in sm1.12 sm1.13; do
+              test -s "dist/sm-ext-websocket-$platform-$sdk-${GITHUB_SHA:0:7}.zip"
+            done
           done
-
-      - name: Update Release
-        uses: softprops/action-gh-release@v3
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git log -1 --format=%B > "$RUNNER_TEMP/release-notes.md"
+      - uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.get_version.outputs.version }}
-          name: Release ${{ steps.get_version.outputs.version }}
-          draft: false
-          prerelease: false
-          body_path: release_notes.md
-          files: |
-            sm-ext-websocket-*.zip
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ steps.release.outputs.version }}
+          name: Release ${{ steps.release.outputs.version }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          files: dist/*.zip
+          fail_on_unmatched_files: true

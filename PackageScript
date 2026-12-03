@@ -1,4 +1,6 @@
 # vim: set ts=8 sts=2 sw=2 tw=99 et ft=python:
+import posixpath
+import json
 import os
 
 # This is where the files will be output to
@@ -39,10 +41,11 @@ for cxx_task in Extension.extensions:
   else:
     builder.AddCopy(cxx_task.binary, folder_map['addons/sourcemod/extensions'])
 
-# Copy include files
-CopyFiles('scripting/include', 'addons/sourcemod/scripting/include',
-  [ 'websocket.inc']
-)
-CopyFiles('scripting/include/websocket', 'addons/sourcemod/scripting/include/websocket',
-  [ 'http.inc', 'ws_client.inc', 'ws_server.inc']
-)
+# SourcePawn include paths are shared with the ZIP contract.
+manifest = os.path.join(builder.sourcePath, 'scripts', 'package', 'package-map.json')
+builder.AddConfigureFile(manifest)
+with open(manifest, encoding='utf-8') as fp:
+  includes = json.load(fp)['includes']
+for name in includes:
+  directory = posixpath.dirname(posixpath.join('addons/sourcemod/scripting/include', name))
+  CopyFiles(directory, directory, [posixpath.basename(name)])

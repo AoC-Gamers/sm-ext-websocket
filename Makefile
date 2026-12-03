@@ -1,0 +1,41 @@
+.DEFAULT_GOAL := help
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
+PYTHON ?= python3
+endif
+SM ?= sm1.12
+JOBS ?= 4
+PLATFORMS := linux windows
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+.PHONY: help test test-ci sonar sonar-cppcheck $(foreach p,$(PLATFORMS),deps-exts-$(p) build-exts-$(p) package-exts-$(p) validate-artifact-$(p) release-$(p))
+
+help:
+	@echo "Choose SM=sm1.12 or sm1.13. Both architectures are built."
+	@echo "deps-exts-{linux,windows} / build-exts-{linux,windows} / package-exts-{linux,windows}"
+	@echo "validate-artifact-{linux,windows} / release-{linux,windows} / test / build-test-smx / sonar-cppcheck / sonar"
+
+deps-exts-linux deps-exts-windows:
+	$(PYTHON) "$(ROOT)/scripts/deps/fetch.py" "$(SM)"
+
+build-exts-linux build-exts-windows:
+	$(PYTHON) "$(ROOT)/scripts/build/native.py" "$(patsubst build-exts-%,%,$@)" "$(SM)" --jobs "$(JOBS)"
+
+package-exts-linux package-exts-windows:
+	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" stage "$(patsubst package-exts-%,%,$@)" "$(SM)"
+
+validate-artifact-linux validate-artifact-windows:
+	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" verify "$(patsubst validate-artifact-%,%,$@)" "$(SM)"
+
+release-linux release-windows:
+	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" release "$(patsubst release-%,%,$@)" "$(SM)"
+
+test test-ci:
+	$(PYTHON) -m unittest discover -s "$(ROOT)/tests/python" -v
+
+sonar sonar-cppcheck:
+	$(PYTHON) "$(ROOT)/scripts/tools/make_sonar.py" $(if $(filter sonar,$@),analyze,cppcheck) --compile-commands "$(ROOT)/.build/linux/$(SM)/compile_commands.json"
+
+.PHONY: build-test-smx
+build-test-smx:
+	$(PYTHON) "$(ROOT)/scripts/build/examples.py" --compiler "$(SPCOMP)" --json-include "$(JSON_INCLUDE)"

@@ -1,0 +1,21 @@
+{
+  "extension": "websocket.ext",
+  "includes": [
+    "websocket.inc",
+    "websocket/http.inc",
+    "websocket/ws_client.inc",
+    "websocket/ws_server.inc"
+  ],
+  "documents": {
+    "README.md": "README.md",
+    "LICENSE": "LICENSE",
+    "NOTICES.md": "NOTICES.md",
+    "licenses/SourceMod.txt": "licenses/SourceMod.txt",
+    "licenses/IXWebSocket.txt": "third_party/ixwebsocket/LICENSE.txt",
+    "licenses/IXWebSocket-components.txt": "licenses/IXWebSocket-components.txt",
+    "licenses/zlib.txt": "third_party/zlib/LICENSE"
+  },
+  "windowsDocuments": {
+    "licenses/OpenSSL.txt": "licenses/OpenSSL.txt"
+  }
+}
