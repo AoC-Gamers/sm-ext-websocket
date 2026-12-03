@@ -248,7 +248,7 @@ def measure_coverage(root, output, env, sdk):
     commands = [
         ["cmake", "-S", str(root / "tests/native"), "-B", str(build),
          f"-DTRANSPORT_TEST_SDK={sdk}", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_BUILD_TYPE=Debug",
-         "-DCMAKE_CXX_FLAGS=-m32 --coverage"],
+         "-DCMAKE_CXX_FLAGS=-m32 --coverage -fprofile-update=atomic"],
         ["cmake", "--build", str(build)],
         ["ctest", "--test-dir", str(build), "--output-on-failure"],
         ["gcovr", "--root", str(root), "--filter", "extension/",
