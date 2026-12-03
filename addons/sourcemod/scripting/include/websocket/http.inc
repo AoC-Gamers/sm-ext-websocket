@@ -32,6 +32,7 @@ methodmap HttpRequest < Handle
   */
   public native bool Get(ResponseCallback fResponse, any value = 0);
 
+#if defined _json_included
   /**
   * Performs a POST request with JSON body
   * POST requests typically send data to create a new resource
@@ -42,6 +43,7 @@ methodmap HttpRequest < Handle
   * @return                  True if the request was sent successfully, false otherwise
   */
   public native bool PostJson(const JSON json, ResponseCallback fResponse, any value = 0);
+#endif
 
   /**
   * Performs a POST request with accumulated form parameters
@@ -53,6 +55,7 @@ methodmap HttpRequest < Handle
   */
   public native bool PostForm(ResponseCallback fResponse, any value = 0);
 
+#if defined _json_included
   /**
   * Performs a PUT request with JSON body
   * PUT requests typically update an entire resource
@@ -63,7 +66,9 @@ methodmap HttpRequest < Handle
   * @return                  True if the request was sent successfully, false otherwise
   */
   public native bool PutJson(const JSON json, ResponseCallback fResponse, any value = 0);
+#endif
 
+#if defined _json_included
   /**
   * Performs a PATCH request with JSON body
   * PATCH requests typically perform partial updates to a resource
@@ -74,6 +79,7 @@ methodmap HttpRequest < Handle
   * @return                  True if the request was sent successfully, false otherwise
   */
   public native bool PatchJson(const JSON json, ResponseCallback fResponse, any value = 0);
+#endif
 
   /**
   * Performs a DELETE request

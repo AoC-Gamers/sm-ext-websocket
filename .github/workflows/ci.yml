@@ -38,6 +38,32 @@ jobs:
           emit_label LINUX "$LINUX"
           emit_label WINDOWS "$WINDOWS"
 
+  sourcepawn:
+    runs-on: ubuntu-22.04
+    env:
+      SPCOMP: .deps/sp-sdk/addons/sourcemod/scripting/spcomp64
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare the stock SourcePawn compiler and includes
+        run: |
+          mkdir -p .deps/sp-sdk
+          curl -fsSL --retry 3 -o .deps/sm.tar.gz \
+            https://github.com/alliedmodders/sourcemod/releases/download/1.12.0.7264/sourcemod-1.12.0-git7264-linux.tar.gz
+          echo '9dcc70fe9aabed71ec75821d40ebab4bb1b81f1dc8df49e82d1e5f53c051e5a7  .deps/sm.tar.gz' | sha256sum -c -
+          tar -xzf .deps/sm.tar.gz -C .deps/sp-sdk addons/sourcemod/scripting
+      - name: Compile the text and KeyValues consumers with no JSON provider
+        run: |
+          make build-test-smx
+          test -s .build/examples/websocket_keyvalues.smx
+      - uses: actions/checkout@v7
+        with:
+          repository: ProjectSky/sm-ext-json
+          ref: c0d677b5c347533ce2fc0de373310adeba5ea485
+          path: .deps/json-api
+          sparse-checkout: scripting/include
+      - name: Compile consumers including the typed JSON API
+        run: make build-test-smx JSON_INCLUDE=.deps/json-api/scripting/include
+
   dependencies:
     runs-on: ubuntu-22.04
     strategy:
@@ -103,7 +129,7 @@ jobs:
           retention-days: 1
 
   package:
-    needs: build
+    needs: [build, sourcepawn]
     runs-on: ubuntu-22.04
     strategy:
       matrix:

@@ -35,8 +35,6 @@ static void OnGameFrame(bool simulating) {
 
 bool WebsocketExtension::SDK_OnLoad(char* error, size_t maxlen, bool late)
 {
-	sharesys->AddDependency(myself, "json.ext", false, true);
-
 	sharesys->AddNatives(myself, ws_natives);
 	sharesys->AddNatives(myself, ws_natives_server);
 	sharesys->AddNatives(myself, http_natives);

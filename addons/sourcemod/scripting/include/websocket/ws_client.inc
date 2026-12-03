@@ -8,8 +8,10 @@ enum WebSocketState
 
 enum WebsocketType
 {
-  WebSocket_JSON,
-  WebSocket_STRING,
+#if defined _json_included
+  WebSocket_JSON = 0,
+#endif
+  WebSocket_STRING = 1,
   WebSocket_BINARY
 }
 
@@ -30,6 +32,7 @@ typeset WebsocketCallback
   */
   function void (WebSocket ws, const char[] message, int wireSize);
 
+#if defined _json_included
   /**
   * OnMessage (JSON) - Called when a JSON message is received
   * @param ws                WebSocket handle
@@ -37,6 +40,7 @@ typeset WebsocketCallback
   * @param wireSize          size of the message on the wire (including null terminator)
   */
   function void (WebSocket ws, const JSON data, int wireSize);
+#endif
 
   /**
   * OnMessage (BINARY) - Called when a BINARY message is received
@@ -140,6 +144,7 @@ methodmap WebSocket < Handle
   */
   public native bool WriteString(const char[] message);
 
+#if defined _json_included
   /**
   * Send a JSON message over the WebSocket connection
   *
@@ -149,6 +154,7 @@ methodmap WebSocket < Handle
   * @return                  Success status 
   */
   public native bool WriteJSON(const JSON data, JSON_WRITE_FLAG write_flg = JSON_WRITE_NOFLAG);
+#endif
 
   /**
   * Open the WebSocket connection

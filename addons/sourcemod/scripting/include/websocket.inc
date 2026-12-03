@@ -3,9 +3,7 @@
 #endif
 #define _websocket_included
 
-#undef REQUIRE_EXTENSIONS
-#include <json>
-#define REQUIRE_EXTENSIONS
+// Include <json> before <websocket> to enable the typed JSON API.
 #include <websocket/http>
 #include <websocket/ws_client>
 #include <websocket/ws_server>

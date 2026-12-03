@@ -14,8 +14,9 @@ Extrae su árbol `addons/` en el directorio del juego. Cada ZIP incluye
 - En Linux, instala las bibliotecas de ejecución de OpenSSL 3 para la arquitectura
   del servidor. En Windows, el binario enlaza OpenSSL de forma estática.
 - Para utilizar operaciones JSON, instala la extensión
-  [sm-ext-json](https://github.com/ProjectSky/sm-ext-json). Para compilar plugins
-  que incluyen `<websocket>` se necesita también su `json.inc`.
+  [sm-ext-json](https://github.com/ProjectSky/sm-ext-json). En esos plugins, incluye `<json>` **antes** de `<websocket>` para habilitar los
+  callbacks y métodos JSON. Los plugins de texto, binario o KeyValues incluyen
+  solo `<websocket>` y pueden compilar y ejecutarse sin el proveedor JSON.
 - Cuando SRCDS hiberna, los callbacks del plugin esperan a que el motor vuelva
   a procesar frames. Este comportamiento importa al diseñar un servidor WebSocket.
 

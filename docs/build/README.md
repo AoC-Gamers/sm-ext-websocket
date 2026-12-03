@@ -22,10 +22,14 @@ variante. Cada compilación produce los módulos x86 y x64. `JOBS` controla
 el paralelismo de AMBuild. Las fases son explícitas y la compilación es offline
 después de preparar las dependencias.
 
-Para compilar también los cinco ejemplos, usa `make build-test-smx` con
-`SPCOMP` apuntando al compilador de la distribución SourceMod y `JSON_INCLUDE`
-al directorio del proveedor que contiene `json.inc`. Los SMX quedan en
-`.build/examples/`.
+Para compilar los ejemplos de texto y KeyValues, usa `make build-test-smx` con
+`SPCOMP` apuntando al compilador de la distribución SourceMod. Si indicas además
+`JSON_INCLUDE` con el directorio del proveedor que contiene `json.inc`, se compilan
+también los ejemplos JSON. Los SMX quedan en `.build/examples/`.
+
+El ejemplo `websocket_keyvalues.sp` escucha en loopback en el puerto 19827.
+Acepta un documento KeyValues con un entero `sequence` y devuelve su sucesor.
+Los ejemplos se instalan solo para pruebas.
 
 ## Dependencias y artefactos
 

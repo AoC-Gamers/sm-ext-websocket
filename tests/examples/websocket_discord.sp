@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include <json>
 #include <websocket>
 
 public Plugin myinfo = {
