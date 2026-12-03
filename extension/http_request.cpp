@@ -19,23 +19,10 @@ void HttpRequest::SetBody(const std::string &body)
 	m_request->body = body;
 }
 
-void HttpRequest::SetJsonBody(JsonValue* json)
+void HttpRequest::SetJsonBody(const std::string& body)
 {
-	if (!json) return;
-
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		smutils->LogError(myself, "JSON operations require sm-ext-json with IJsonManager v3, cannot set JSON body");
-		return;
-	}
-
-	char* jsonStr = pJsonManager->WriteToStringPtr(json);
-	if (!jsonStr) return;
-
-	m_request->body = jsonStr;
+	m_request->body = body;
 	m_request->extraHeaders["Content-Type"] = "application/json";
-	free(jsonStr);
 }
 
 void HttpRequest::AddHeader(const std::string &key, const std::string &value)
@@ -132,36 +119,30 @@ bool HttpRequest::Get(IPluginFunction *callback, cell_t value)
 		});
 }
 
-bool HttpRequest::PostJson(JsonValue* json, IPluginFunction *callback, cell_t value)
+bool HttpRequest::PostJson(const std::string& body, IPluginFunction *callback, cell_t value)
 {
-	if (!json) return false;
-
 	m_request->verb = "POST";
-	SetJsonBody(json);
+	SetJsonBody(body);
 	return m_httpclient.performRequest(m_request,
 		[this, value](const ix::HttpResponsePtr& response) {
 			onResponse(response, value);
 		});
 }
 
-bool HttpRequest::PutJson(JsonValue* json, IPluginFunction *callback, cell_t value)
+bool HttpRequest::PutJson(const std::string& body, IPluginFunction *callback, cell_t value)
 {
-	if (!json) return false;
-
 	m_request->verb = "PUT";
-	SetJsonBody(json);
+	SetJsonBody(body);
 	return m_httpclient.performRequest(m_request,
 		[this, value](const ix::HttpResponsePtr& response) {
 			onResponse(response, value);
 		});
 }
 
-bool HttpRequest::PatchJson(JsonValue* json, IPluginFunction *callback, cell_t value)
+bool HttpRequest::PatchJson(const std::string& body, IPluginFunction *callback, cell_t value)
 {
-	if (!json) return false;
-
 	m_request->verb = "PATCH";
-	SetJsonBody(json);
+	SetJsonBody(body);
 	return m_httpclient.performRequest(m_request,
 		[this, value](const ix::HttpResponsePtr& response) {
 			onResponse(response, value);

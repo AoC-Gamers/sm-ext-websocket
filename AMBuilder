@@ -10,6 +10,7 @@ for cxx in builder.targets:
 
   binary.sources += [
     'extension/extension.cpp',
+    'extension/json_api.cpp',
     'extension/ws_client.cpp',
     'extension/ws_server.cpp',
     'extension/http_request.cpp',

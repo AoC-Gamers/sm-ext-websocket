@@ -14,7 +14,6 @@ WsServerHandler g_WsServerHandler;
 HttpHandler g_HttpHandler;
 
 ThreadSafeQueue<ITaskContext *> g_TaskQueue;
-static IJsonManager* g_pJsonManager = nullptr;
 
 static void OnGameFrame(bool simulating) {
 	int count = 0;
@@ -52,27 +51,6 @@ bool WebsocketExtension::SDK_OnLoad(char* error, size_t maxlen, bool late)
 	ix::setUserAgent("sm-ext-websocket/" + std::string(SMEXT_CONF_VERSION));
 	ix::setServerHeader("sm-ext-websocket/" + std::string(SMEXT_CONF_VERSION));
 	return true;
-}
-
-void WebsocketExtension::SDK_OnDependenciesDropped()
-{
-	g_pJsonManager = nullptr;
-}
-
-IJsonManager* WebsocketExtension::GetJsonManager()
-{
-	if (!g_pJsonManager)
-	{
-		SourceMod::SMInterface* provider = nullptr;
-		// SourceMod also returns newer interfaces whose provider claims backward
-		// compatibility. The JSON vtable changed in v4, so check before casting.
-		if (sharesys->RequestInterface(SM_MKIFACE(JSONMANAGER), myself, &provider)
-			&& provider->GetInterfaceVersion() == SMINTERFACE_JSONMANAGER_VERSION)
-		{
-			g_pJsonManager = static_cast<IJsonManager*>(provider);
-		}
-	}
-	return g_pJsonManager;
 }
 
 void WebsocketExtension::SDK_OnUnload()

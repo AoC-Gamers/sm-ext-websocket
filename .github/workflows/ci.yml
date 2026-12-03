@@ -39,6 +39,14 @@ jobs:
           emit_label WINDOWS "$WINDOWS"
 
   sourcepawn:
+    name: SourcePawn (JSON ${{ matrix.json.version }})
+    strategy:
+      matrix:
+        json:
+          - version: 1.1.5f
+            ref: d4041073c79a96f6c08a03558f71ce50d7672e64
+          - version: 1.1.6
+            ref: c0d677b5c347533ce2fc0de373310adeba5ea485
     runs-on: ubuntu-22.04
     env:
       SPCOMP: .deps/sp-sdk/addons/sourcemod/scripting/spcomp64
@@ -58,7 +66,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ProjectSky/sm-ext-json
-          ref: d4041073c79a96f6c08a03558f71ce50d7672e64
+          ref: ${{ matrix.json.ref }}
           path: .deps/json-api
           sparse-checkout: scripting/include
       - name: Compile consumers including the typed JSON API

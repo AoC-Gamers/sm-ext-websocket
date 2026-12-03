@@ -281,29 +281,11 @@ static cell_t ws_WriteString(IPluginContext *pContext, const cell_t *params)
 
 static cell_t ws_WriteJSON(IPluginContext *pContext, const cell_t *params)
 {
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
-	}
-
-	WebSocketClient* pWebSocketClient = GetWsPointer(pContext, params[1]);
-	JsonValue* pJsonValue = pJsonManager->GetValueFromHandle(pContext, params[2]);
-
-	if (!pWebSocketClient || !pJsonValue) return 0;
-
-	uint32_t write_flg = static_cast<uint32_t>(params[3]);
-	char* json_str = pJsonManager->WriteToStringPtr(pJsonValue, write_flg);
-
-	if (!json_str)
-	{
-		return pContext->ThrowNativeError("Failed to serialize JSON to string");
-	}
-
-	auto result = pWebSocketClient->m_webSocket->send(json_str);
-	free(json_str);
-
-	return result.success ? 1 : 0;
+	WebSocketClient* client = GetWsPointer(pContext, params[1]);
+	std::string body;
+	if (!client || !g_WebsocketExt.WriteJson(pContext, params[2], params[3], body))
+		return 0;
+	return client->m_webSocket->send(body).success;
 }
 
 static cell_t ws_AutoReconnect(IPluginContext *pContext, const cell_t *params)

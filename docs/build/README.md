@@ -31,6 +31,13 @@ El ejemplo `websocket_keyvalues.sp` escucha en loopback en el puerto 19827.
 Acepta un documento KeyValues con un entero `sequence` y devuelve su sucesor.
 Los ejemplos se instalan solo para pruebas.
 
+Para probar JSON, usa `json.inc` y la extensión de la misma versión de
+sm-ext-json. El cliente de ejemplo conecta al ejecutar `ws_start` y envía un
+objeto con `ws_send_json`. Un servidor de eco en loopback permite verificar
+la escritura y el callback de lectura. El fork usa las cabeceras nativas de
+los tags `1.1.5f` y `1.1.6` y elige la ABI por la versión que expone el
+proveedor en ejecución.
+
 ## Dependencias y artefactos
 
 Las revisiones exactas de SourceMod y AMBuild se mantienen en

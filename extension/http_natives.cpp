@@ -60,16 +60,10 @@ static cell_t http_Get(IPluginContext *pContext, const cell_t *params)
 
 static cell_t http_PostJson(IPluginContext *pContext, const cell_t *params)
 {
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
-	}
-
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
-	JsonValue *pJsonValue = pJsonManager->GetValueFromHandle(pContext, params[2]);
-
-	if (!pHttpRequest || !pJsonValue) return 0;
+	std::string body;
+	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
+		return 0;
 
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 
@@ -86,7 +80,7 @@ static cell_t http_PostJson(IPluginContext *pContext, const cell_t *params)
 	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PostJson(pJsonValue, callback, value);
+	return pHttpRequest->PostJson(body, callback, value);
 }
 
 static cell_t http_AppendFormParam(IPluginContext *pContext, const cell_t *params)
@@ -127,16 +121,10 @@ static cell_t http_PostForm(IPluginContext *pContext, const cell_t *params)
 
 static cell_t http_PutJson(IPluginContext *pContext, const cell_t *params)
 {
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
-	}
-
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
-	JsonValue *pJsonValue = pJsonManager->GetValueFromHandle(pContext, params[2]);
-
-	if (!pHttpRequest || !pJsonValue) return 0;
+	std::string body;
+	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
+		return 0;
 
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 
@@ -153,21 +141,15 @@ static cell_t http_PutJson(IPluginContext *pContext, const cell_t *params)
 	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PutJson(pJsonValue, callback, value);
+	return pHttpRequest->PutJson(body, callback, value);
 }
 
 static cell_t http_PatchJson(IPluginContext *pContext, const cell_t *params)
 {
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
-	}
-
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
-	JsonValue *pJsonValue = pJsonManager->GetValueFromHandle(pContext, params[2]);
-
-	if (!pHttpRequest || !pJsonValue) return 0;
+	std::string body;
+	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
+		return 0;
 
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 
@@ -184,7 +166,7 @@ static cell_t http_PatchJson(IPluginContext *pContext, const cell_t *params)
 	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PatchJson(pJsonValue, callback, value);
+	return pHttpRequest->PatchJson(body, callback, value);
 }
 
 static cell_t http_Delete(IPluginContext *pContext, const cell_t *params)
@@ -223,18 +205,12 @@ static cell_t http_SetBody(IPluginContext *pContext, const cell_t *params)
 
 static cell_t http_SetJsonBody(IPluginContext *pContext, const cell_t *params)
 {
-	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-	if (!pJsonManager)
-	{
-		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
-	}
-
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
-	JsonValue *pJsonValue = pJsonManager->GetValueFromHandle(pContext, params[2]);
+	std::string body;
+	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
+		return 0;
 
-	if (!pHttpRequest || !pJsonValue) return 0;
-
-	pHttpRequest->SetJsonBody(pJsonValue);
+	pHttpRequest->SetJsonBody(body);
 	return 1;
 }
 

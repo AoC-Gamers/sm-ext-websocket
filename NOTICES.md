@@ -14,4 +14,7 @@ La compilación Windows enlaza las bibliotecas OpenSSL suministradas por el
 proyecto original. Copyright The OpenSSL Project Authors. Su licencia Apache
 2.0 se incluye en el instalador Windows. Linux utiliza OpenSSL del sistema.
 
+Las cabeceras de la interfaz de sm-ext-json proceden de ProjectSky, bajo
+licencia MIT. El aviso completo está en `licenses/sm-ext-json.txt`.
+
 El adaptador de análisis local de Sonar procede de AoC-Gamers/SteamWorks (GPLv3).

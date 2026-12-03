@@ -11,15 +11,15 @@ public:
 
 	bool Get(IPluginFunction *callback, cell_t value);
 	bool Delete(IPluginFunction *callback, cell_t value);
-	bool PostJson(JsonValue* json, IPluginFunction *callback, cell_t value);
-	bool PutJson(JsonValue* json, IPluginFunction *callback, cell_t value);
-	bool PatchJson(JsonValue* json, IPluginFunction *callback, cell_t value);
+	bool PostJson(const std::string& body, IPluginFunction *callback, cell_t value);
+	bool PutJson(const std::string& body, IPluginFunction *callback, cell_t value);
+	bool PatchJson(const std::string& body, IPluginFunction *callback, cell_t value);
 	bool PostForm(IPluginFunction *callback, cell_t value);
 
 	void AppendFormParam(const std::string &key, const std::string &value);
 
 	void SetBody(const std::string &body);
-	void SetJsonBody(JsonValue* json);
+	void SetJsonBody(const std::string& body);
 	void AddHeader(const std::string &key, const std::string &value);
 	int GetTimeout() const;
 	int GetMaxRedirects() const;

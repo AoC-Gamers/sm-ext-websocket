@@ -2,7 +2,6 @@
 #define _INCLUDE_SOURCEMOD_EXTENSION_PROPER_H_
 
 #include "smsdk_ext.h"
-#include <IJsonManager.h>
 #include <IXWebSocket.h>
 #include <IXWebSocketServer.h>
 #include <IXHttpClient.h>
@@ -25,7 +24,14 @@ public:
 	virtual bool SDK_OnLoad(char *error, size_t maxlength, bool late);
 	virtual void SDK_OnUnload();
 	virtual void SDK_OnDependenciesDropped();
-	IJsonManager* GetJsonManager();
+	bool QueryInterfaceDrop(SourceMod::SMInterface* provider) override;
+	void NotifyInterfaceDrop(SourceMod::SMInterface* provider) override;
+	bool WriteJson(IPluginContext* context, Handle_t handle, uint32_t flags, std::string& output);
+	Handle_t ParseJson(const char* text, const HandleSecurity& security);
+
+private:
+	SourceMod::SMInterface* GetJsonProvider();
+	SourceMod::SMInterface* jsonProvider = nullptr;
 };
 
 class WsClientHandler : public IHandleTypeDispatch

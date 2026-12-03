@@ -139,32 +139,10 @@ void WsMessageTaskContext::OnCompleted()
 		}
 		case WebSocket_JSON:
 		{
-			IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
-			if (!pJsonManager)
-			{
-				smutils->LogError(myself, "JSON operations require sm-ext-json with IJsonManager v3, cannot process JSON message");
-				return;
-			}
-
-			char error[JSON_ERROR_BUFFER_SIZE];
-			JsonValue* pJsonValue = pJsonManager->ParseJSON(m_message.c_str(), false, false, 0, error, sizeof(error));
-
-			if (!pJsonValue)
-			{
-				smutils->LogError(myself, "parse JSON message error: %s", error);
-				return;
-			}
-
-			HandleError err;
 			HandleSecurity pSec(myself->GetIdentity(), myself->GetIdentity());
-			Handle_t jsonHandle = handlesys->CreateHandleEx(pJsonManager->GetJsonHandleType(), pJsonValue, &pSec, nullptr, &err);
-
+			Handle_t jsonHandle = g_WebsocketExt.ParseJson(m_message.c_str(), pSec);
 			if (!jsonHandle)
-			{
-				pJsonManager->Release(pJsonValue);
-				smutils->LogError(myself, "Could not create JSON handle (error %d)", err);
 				return;
-			}
 
 			m_client->pMessageForward->PushCell(m_client->m_websocket_handle);
 			m_client->pMessageForward->PushCell(jsonHandle);

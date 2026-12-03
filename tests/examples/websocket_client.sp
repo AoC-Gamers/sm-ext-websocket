@@ -16,6 +16,7 @@ public void OnPluginStart()
 {
   RegServerCmd("ws_start", ws_start);
   RegServerCmd("ws_close", ws_close);
+  RegServerCmd("ws_send_json", ws_send_json);
   RegServerCmd("ws_state", ws_state);
 }
 
@@ -27,6 +28,18 @@ Action ws_start(int args)
   g_hWS.SetCloseCallback(onClose);
   g_hWS.SetErrorCallback(onError);
   g_hWS.Connect();
+  return Plugin_Handled;
+}
+
+Action ws_send_json(int args)
+{
+  if (g_hWS != null && g_hWS.ReadyState == OPEN)
+  {
+    JSONObject payload = new JSONObject();
+    payload.SetInt("sequence", 27);
+    g_hWS.WriteJSON(payload);
+    delete payload;
+  }
   return Plugin_Handled;
 }
 

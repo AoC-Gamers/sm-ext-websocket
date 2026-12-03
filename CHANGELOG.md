@@ -12,7 +12,8 @@
 ### Corregido
 
 - Las operaciones JSON verifican la versión de la interfaz nativa del proveedor
-  antes de usarla. La versión compatible es `IJsonManager` v3 (sm-ext-json 1.1.5f).
+  antes de usarla. Se admiten `IJsonManager` v3 (sm-ext-json 1.1.5f) y v4 (1.1.6),
+  con liberación de memoria según el contrato de cada versión.
 
 ### Desarrollo
 
