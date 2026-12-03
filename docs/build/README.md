@@ -84,8 +84,11 @@ Python de empaquetado y análisis local (coverage.py).
 configurado con SonarScanner. La cobertura nativa incluye la cola de callbacks,
 HTTP y el intercambio WebSocket entre dos clientes y un servidor en loopback.
 La prueba WebSocket captura los argumentos entregados a SourceMod mediante
-dobles de forwards y handles. Verifica bytes y tamaño del documento, destinatario,
-difusión y entrega al cliente restante tras la desconexión del primero.
+dobles de contexto, forwards y handles. Invoca los natives registrados para crear
+los sockets, intercambiar documentos y consultar cabeceras y estadísticas. Verifica
+el destinatario, el tamaño del mensaje en bytes y la caducidad del handle temporal.
+Otro escenario comprueba la configuración del cliente y del servidor, incluidos los
+tiempos de espera y los errores por reconexión deshabilitada o tipo de handle incorrecto.
 Después del build Linux del SDK, usa `make test-websocket-linux SM=sm1.12` o
 `make test-http-linux SM=sm1.12` para repetir cada prueba por separado.
 La prueba en SRCDS se ejecuta aparte de la medición de cobertura.

@@ -1,16 +1,15 @@
 #include "websocket_services.h"
-#include "websocket/ws_server.h"
+#include "plugin_context.h"
 
 #include <chrono>
 #include <iostream>
 #include <random>
 #include <thread>
-#include <netinet/in.h>
 
 namespace {
 using namespace std::chrono_literals;
 
-void Check(bool passed, const char* message)
+void Check(bool passed, const std::string& message)
 {
 	if (!passed)
 		throw std::runtime_error(message);
@@ -27,16 +26,28 @@ void PumpUntil(Condition done)
 	}
 }
 
-std::unique_ptr<WebSocketServer> Listen()
+struct ServerCallbacks
+{
+	RecordingForward open, messages, close;
+};
+
+cell_t Listen(NativeContext& ctx, WebSocketHandles& handles, ServerCallbacks& callbacks)
 {
 	// IXWebSocket reports the configured port even when binding port zero.
 	// Bind directly, retrying another high port in case of concurrent tests.
 	std::mt19937 generator(std::random_device{}());
 	std::uniform_int_distribution<int> ports(49152, 65535);
 	for (int attempt = 0; attempt < 10; ++attempt) {
-		auto server = std::make_unique<WebSocketServer>("127.0.0.1", ports(generator), AF_INET, 0);
-		if (!server->m_webSocketServer.listen())
+		const auto server = ctx.Call("WebSocketServer.WebSocketServer", {ctx.String("127.0.0.1"), ports(generator), 0, 0});
+		Check(server != 0, "Could not create server");
+		auto& socket = handles.Server(server);
+		socket.pOpenForward = &callbacks.open;
+		socket.pMessageForward = &callbacks.messages;
+		socket.pCloseForward = &callbacks.close;
+		if (ctx.Call("WebSocketServer.Start", {server}))
 			return server;
+		handlesys->FreeHandle(server, nullptr);
+		ctx.error.clear();
 	}
 	throw std::runtime_error("Could not bind a loopback WebSocket listener");
 }
@@ -52,95 +63,164 @@ void CheckMessage(const Arguments& args, cell_t handle, const std::string& paylo
 	Check(args == expected, "Wrong client handle, KeyValues bytes or buffer size");
 }
 
-void Exchange(ClientHandles& handles)
+void Exchange(WebSocketHandles& handles)
 {
-	RecordingForward serverOpen, serverMessages, serverClose, firstMessages, secondMessages, clientOpen, clientClose;
-	auto server = Listen();
-	server->m_webSocketServer_handle = 10;
-	server->pOpenForward = &serverOpen;
-	server->pMessageForward = &serverMessages;
-	server->pCloseForward = &serverClose;
-	server->m_webSocketServer.start();
+	ServerCallbacks callbacks;
+	RecordingForward firstMessages, secondMessages, clientOpen, clientClose;
+	NativeContext ctx;
+	const SocketHandle listener(Listen(ctx, handles, callbacks));
+	const auto serverId = listener.value;
+	auto& server = handles.Server(serverId);
+	handles.released.clear(); // A bind retry may have released an unused listener.
 
-	const std::string url = "ws://127.0.0.1:" + std::to_string(server->m_webSocketServer.getPort());
-	WebSocketClient first(url.c_str(), WebSocket_STRING);
-	WebSocketClient second(url.c_str(), WebSocket_STRING);
-	first.m_websocket_handle = 11;
-	second.m_websocket_handle = 12;
+	const auto url = ctx.String("ws://127.0.0.1:" + std::to_string(server.m_webSocketServer.getPort()));
+	const SocketHandle firstHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	const SocketHandle secondHandle(ctx.Call("WebSocket.WebSocket", {url, WebSocket_STRING}));
+	const auto firstSocket = firstHandle.value;
+	const auto secondSocket = secondHandle.value;
+	auto& first = handles.Client(firstSocket);
+	auto& second = handles.Client(secondSocket);
 	first.pMessageForward = &firstMessages;
 	second.pMessageForward = &secondMessages;
 	first.pOpenForward = &clientOpen;
 	first.pCloseForward = &clientClose;
-	first.m_webSocket->setExtraHeaders({{"X-Client", "first"}});
-	first.m_webSocket->start();
-	PumpUntil([&] { return serverOpen.calls.size() == 1 && clientOpen.calls.size() == 1; });
-	Check(clientOpen.calls.front() == Arguments{11}, "Wrong client open callback");
-	const std::string firstId = Text(serverOpen.calls.front(), 2);
-	const std::string address = Text(serverOpen.calls.front(), 1);
-	ix::WebSocketHttpHeaders headers;
-	Check(server->getClientHeaders(firstId, headers) && headers.at("X-Client") == "first", "Missing handshake header");
+	Check(ctx.Call("WebSocket.AutoReconnect.set", {secondSocket, 0}), "Could not disable reconnect before server-side close");
+	const auto header = ctx.String("X-Client");
+	Check(ctx.Call("WebSocket.SetHeader", {firstSocket, header, ctx.String("first")}), "Could not set client header");
+	Check(ctx.Call("WebSocket.Connect", {firstSocket}), "Could not start first client");
+	PumpUntil([&] { return callbacks.open.calls.size() == 1 && clientOpen.calls.size() == 1; });
+	Check(clientOpen.calls.front() == Arguments{firstSocket}, "Wrong client open callback");
+	const std::string firstId = Text(callbacks.open.calls.front(), 2);
+	const std::string address = Text(callbacks.open.calls.front(), 1);
+	const auto firstIdAddr = ctx.String(firstId);
+	const auto output = ctx.String("");
+	Check(ctx.Call("WebSocket.GetHeader", {firstSocket, ctx.String("Upgrade"), output, 64}) && ctx.At(output) == "websocket",
+	      "Client could not read the upgrade response");
+	Check(!ctx.Call("WebSocket.GetHeader", {firstSocket, ctx.String("X-Missing"), output, 64}),
+	      "Client reported a missing response header as present");
+	Check(ctx.Call("WebSocketServer.GetHeader", {serverId, firstIdAddr, header, output, 64}) && ctx.At(output) == "first",
+	      "Missing handshake header");
+	Check(ctx.Call("WebSocketServer.GetClientIdByIndex", {serverId, 0, output, 128}) && ctx.At(output) == firstId,
+	      "Wrong client ID at index zero");
+	Check(ctx.Call("WebSocketServer.MaxClientIdLength.get", {serverId}) == static_cast<cell_t>(firstId.size() + 1),
+	      "Client ID buffer length excludes the terminator");
 
-	second.m_webSocket->start();
-	PumpUntil([&] { return serverOpen.calls.size() == 2 && second.IsConnected(); });
-	const std::string secondId = Text(serverOpen.calls.back(), 2);
-	Check(firstId != secondId && server->getClientIds().size() == 2, "Client IDs are not distinct");
-	Check(!server->sendToClient("missing", "ignored"), "Unknown client accepted a message");
+	Check(ctx.Call("WebSocket.Connect", {secondSocket}), "Could not start second client");
+	PumpUntil([&] { return callbacks.open.calls.size() == 2 && ctx.Call("WebSocket.Connected.get", {secondSocket}); });
+	const std::string secondId = Text(callbacks.open.calls.back(), 2);
+	Check(firstId != secondId && ctx.Call("WebSocketServer.ClientsCount.get", {serverId}) == 2, "Client IDs are not distinct");
+	Check(!ctx.Call("WebSocketServer.SendMessageToClient", {serverId, ctx.String("missing"), ctx.String("ignored")}), "Unknown client accepted a message");
 
 	const std::string request = u8"\"request\"\n{\n\t\"sequence\" \"41\"\n\t\"jugador\" { \"nombre\" \"José Pérez\" }\n}\n";
 	const std::string reply = "\"reply\"\n{\n\t\"sequence\"\t\t\"42\"\n}\n";
 	const std::string event = "\"event\" { \"estado\" \"listo\" }";
-	Check(first.m_webSocket->sendText(request).success, "Could not send request");
-	PumpUntil([&] { return serverMessages.calls.size() == 1; });
+	Check(ctx.Call("WebSocket.WriteString", {firstSocket, ctx.String(request)}), "Could not send request");
+	PumpUntil([&] { return callbacks.messages.calls.size() == 1; });
 	Check(handles.released.size() == 1, "Temporary client handle was not released");
-	const Arguments expected{10, static_cast<cell_t>(handles.released.front()), request,
+	const Arguments expected{serverId, static_cast<cell_t>(handles.released.front()), request,
 	                         static_cast<cell_t>(request.size() + 1), address, firstId};
-	Check(serverMessages.calls.front() == expected, "Server callback changed the KeyValues request or its sender");
+	Check(callbacks.messages.calls.front() == expected, "Server callback changed the KeyValues request or its sender");
 
-	Check(server->sendToClient(firstId, reply), "Could not send targeted reply");
-	server->broadcastMessage(event);
+	Check(ctx.Call("WebSocketServer.SendMessageToClient", {serverId, firstIdAddr, ctx.String(reply)}), "Could not send targeted reply");
+	Check(ctx.Call("WebSocketServer.BroadcastMessage", {serverId, ctx.String(event)}), "Broadcast failed");
 	PumpUntil([&] { return firstMessages.calls.size() >= 2 && !secondMessages.calls.empty(); });
-	CheckMessage(firstMessages.calls.at(0), 11, reply);
-	CheckMessage(firstMessages.calls.at(1), 11, event);
-	CheckMessage(secondMessages.calls.at(0), 12, event);
+	CheckMessage(firstMessages.calls.at(0), firstSocket, reply);
+	CheckMessage(firstMessages.calls.at(1), firstSocket, event);
+	CheckMessage(secondMessages.calls.at(0), secondSocket, event);
 
-	serverMessages.onExecute = [&](const Arguments& args) {
-		auto& sender = handles.Get(std::get<cell_t>(args.at(1)));
-		Check(sender.IsConnected() && sender.m_webSocket->sendText(reply).success,
+	callbacks.messages.onExecute = [&ctx, reply](const Arguments& args) {
+		const auto sender = std::get<cell_t>(args.at(1));
+		Check(ctx.Call("WebSocket.Connected.get", {sender}) && ctx.Call("WebSocket.WriteString", {sender, ctx.String(reply)}),
 		      "Could not reply using the callback's temporary client handle");
 	};
-	Check(second.m_webSocket->sendText(event).success, "Could not send second client's document");
-	PumpUntil([&] { return serverMessages.calls.size() == 2 && secondMessages.calls.size() >= 2; });
-	CheckMessage(secondMessages.calls.at(1), 12, reply);
+	Check(ctx.Call("WebSocket.WriteString", {secondSocket, ctx.String(event)}), "Could not send second client's document");
+	PumpUntil([&] { return callbacks.messages.calls.size() == 2 && secondMessages.calls.size() >= 2; });
+	CheckMessage(secondMessages.calls.at(1), secondSocket, reply);
 	Check(handles.released.size() == 2 && handles.released[0] != handles.released[1], "Invalid temporary handles");
-	Check(Text(serverMessages.calls.back(), 2) == event && Text(serverMessages.calls.back(), 5) == secondId,
+	Check(Text(callbacks.messages.calls.back(), 2) == event && Text(callbacks.messages.calls.back(), 5) == secondId,
 	      "Second client's document or identity changed");
 
-	first.m_webSocket->stop();
-	PumpUntil([&] { return !serverClose.calls.empty() && !clientClose.calls.empty(); });
-	Check(Text(serverClose.calls.front(), 4) == firstId && !first.IsConnected(), "Wrong disconnected client");
-	PumpUntil([&] { return server->getClientIds().size() == 1; });
-	Check(!server->getClientHeaders(firstId, headers) && !server->disconnectClient(firstId),
+	callbacks.messages.onExecute = {};
+	Check(ctx.Call("WebSocket.MessagesSent.get", {firstSocket}) == 1 &&
+	      ctx.Call("WebSocket.MessagesReceived.get", {firstSocket}) == 2, "Incorrect message counts for first client");
+	Check(ctx.Call("WebSocket.BytesSent.get", {firstSocket}) > 0 && ctx.Call("WebSocket.BytesReceived.get", {firstSocket}) > 0,
+	      "Transferred bytes were not recorded");
+	Check(ctx.Call("WebSocket.ResetStats", {firstSocket}) &&
+	      !ctx.Call("WebSocket.MessagesSent.get", {firstSocket}) && !ctx.Call("WebSocket.BytesReceived.get", {firstSocket}),
+	      "Reset did not clear counters");
+	Check(ctx.Call("WebSocket.MessagesSent.get", {secondSocket}) == 1, "Reset affected the second client");
+	Check(ctx.error.empty(), ctx.error);
+	Check(!ctx.Call("WebSocket.Connected.get", {static_cast<cell_t>(handles.released.back())}) &&
+	      ctx.error.find("Invalid WebSocket handle") != std::string::npos, "Released callback handle remained usable");
+	ctx.error.clear();
+
+	Check(ctx.Call("WebSocket.Disconnect", {firstSocket}), "Could not close first client");
+	PumpUntil([&] { return !callbacks.close.calls.empty() && !clientClose.calls.empty(); });
+	Check(Text(callbacks.close.calls.front(), 4) == firstId && !ctx.Call("WebSocket.Connected.get", {firstSocket}), "Wrong disconnected client");
+	PumpUntil([&] { return ctx.Call("WebSocketServer.ClientsCount.get", {serverId}) == 1; });
+	Check(!ctx.Call("WebSocketServer.GetHeader", {serverId, firstIdAddr, header, output, 64}) &&
+	      !ctx.Call("WebSocketServer.DisconnectClient", {serverId, firstIdAddr}),
 	      "Closed client is still reachable");
-	Check(server->sendToClient(secondId, event), "Remaining client lost after peer disconnect");
+	Check(ctx.Call("WebSocketServer.SendMessageToClient", {serverId, ctx.String(secondId), ctx.String(event)}), "Remaining client lost after peer disconnect");
 	PumpUntil([&] { return secondMessages.calls.size() >= 3; });
-	CheckMessage(secondMessages.calls.at(2), 12, event);
-	second.m_webSocket->stop();
-	PumpUntil([&] { return serverClose.calls.size() == 2; });
+	CheckMessage(secondMessages.calls.at(2), secondSocket, event);
+	Check(ctx.Call("WebSocketServer.DisconnectClient", {serverId, ctx.String(secondId)}), "Could not close remaining client");
+	PumpUntil([&] { return callbacks.close.calls.size() == 2; });
 	Check(firstMessages.calls.size() == 2 && secondMessages.calls.size() == 3, "Unexpected duplicate or cross-client delivery");
+	Check(ctx.Call("WebSocketServer.Stop", {serverId}), "Could not stop listener");
+	Check(ctx.error.empty(), ctx.error);
+}
+void CheckOptions(NativeContext& ctx, const std::string& prefix, cell_t handle,
+                  std::initializer_list<std::pair<const char*, cell_t>> options)
+{
+	// Read after all writes to catch setters that overwrite a sibling option.
+	for (const auto& [name, value] : options)
+		Check(ctx.Call(prefix + name + ".set", {handle, value}), "Failed to set " + prefix + name);
+	for (const auto& [name, value] : options)
+		Check(ctx.Call(prefix + name + ".get", {handle}) == value, "Wrong value for " + prefix + name);
+}
+
+void SocketOptions()
+{
+	NativeContext ctx;
+	const SocketHandle client(ctx.Call("WebSocket.WebSocket", {ctx.String("ws://127.0.0.1"), WebSocket_STRING}));
+	const SocketHandle server(ctx.Call("WebSocketServer.WebSocketServer", {ctx.String("127.0.0.1"), 0, 0, 0}));
+	CheckOptions(ctx, "WebSocket.", client.value, {{"AutoReconnect", 1}, {"MinReconnectWait", 200},
+	             {"MaxReconnectWait", 900}, {"HandshakeTimeout", 14}, {"PingInterval", 23},
+	             {"PingTimeout", 31}, {"IdleTimeout", 42}, {"SendTimeout", 53}, {"CloseTimeout", 64}});
+	CheckOptions(ctx, "WebSocketServer.", server.value, {{"MaxConnectionsPerIp", 3}, {"EnablePong", 0},
+	             {"PerMessageDeflate", 0}, {"HandshakeTimeout", 15}, {"PingTimeout", 32},
+	             {"IdleTimeout", 43}, {"SendTimeout", 54}, {"CloseTimeout", 65}});
+	Check(ctx.Call("WebSocket.AutoReconnect.set", {client.value, 0}), "Could not disable reconnect");
+	Check(ctx.error.empty(), ctx.error);
+	Check(!ctx.Call("WebSocket.MinReconnectWait.get", {client.value}) &&
+	      ctx.error.find("auto reconnection not enabled") != std::string::npos, "Missing error for disabled reconnect");
+	ctx.error.clear();
+	Check(!ctx.Call("WebSocketServer.ClientsCount.get", {client.value}) &&
+	      ctx.error.find("Invalid WebSocketServer handle") != std::string::npos, "Server accepted a client handle");
+	ctx.error.clear();
+	Check(!ctx.Call("WebSocket.Disconnect", {client.value}) &&
+	      ctx.error.find("not connected") != std::string::npos, "Disconnected socket reported successful disconnect");
 }
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
 	TestExtension extension;
 	TestForwards manager;
-	ClientHandles clients;
+	WebSocketHandles clients;
 	myself = &extension;
 	forwards = &manager;
 	handlesys = &clients;
 	g_htWsClient = 1;
+	g_htWsServer = 2;
 	try {
-		Exchange(clients);
+		if (argc == 1)
+			Exchange(clients);
+		else if (argc == 2 && std::string(argv[1]) == "--options")
+			SocketOptions();
+		else
+			throw std::runtime_error("Unknown test scenario");
 	} catch (const std::exception& error) {
 		std::cerr << error.what() << '\n';
 		return 1;

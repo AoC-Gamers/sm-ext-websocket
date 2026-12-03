@@ -2,6 +2,7 @@
 // Unexpected SDK calls fail the test instead of silently returning a default.
 #pragma once
 #include "websocket/ws_client.h"
+#include "websocket/ws_server.h"
 
 #include <cstdlib>
 #include <functional>
@@ -72,26 +73,43 @@ public:
 	IForward* FindForward(const char*, IChangeableForward**) override { std::abort(); }
 };
 
-class ClientHandles final : public IHandleSys
+class WebSocketHandles final : public IHandleSys
 {
 public:
 	std::vector<Handle_t> released;
-	WebSocketClient& Get(Handle_t handle) const { return *clients.at(handle); }
+	WebSocketClient& Client(Handle_t handle) const { return *clients.at(handle); }
+	WebSocketServer& Server(Handle_t handle) const { return *servers.at(handle); }
 
 	Handle_t CreateHandleEx(HandleType_t type, void* object, const HandleSecurity*,
 	                        const HandleAccess*, HandleError* error) override {
-		if (type != g_htWsClient || !object)
-			throw std::runtime_error("Invalid temporary WebSocket client");
 		const auto handle = ++next;
-		clients.emplace(handle, static_cast<WebSocketClient*>(object));
+		if (type == g_htWsClient && object)
+			clients.emplace(handle, static_cast<WebSocketClient*>(object));
+		else if (type == g_htWsServer && object)
+			servers.emplace(handle, static_cast<WebSocketServer*>(object));
+		else
+			throw std::runtime_error("Unexpected WebSocket handle type");
 		*error = HandleError_None;
 		return handle;
 	}
 
+	HandleError ReadHandle(Handle_t handle, HandleType_t type, const HandleSecurity*, void** out) override {
+		if (type == g_htWsClient && clients.count(handle))
+			*out = clients.at(handle);
+		else if (type == g_htWsServer && servers.count(handle))
+			*out = servers.at(handle);
+		else
+			return HandleError_Type;
+		return HandleError_None;
+	}
+
 	HandleError FreeHandle(Handle_t handle, const HandleSecurity*) override {
-		auto client = clients.at(handle);
-		clients.erase(handle);
-		delete client;
+		if (auto client = clients.extract(handle))
+			g_WsClientHandler.OnHandleDestroy(g_htWsClient, client.mapped());
+		else if (auto server = servers.extract(handle))
+			g_WsServerHandler.OnHandleDestroy(g_htWsServer, server.mapped());
+		else
+			throw std::runtime_error("Unknown WebSocket handle");
 		released.push_back(handle);
 		return HandleError_None;
 	}
@@ -102,7 +120,6 @@ public:
 	bool FindHandleType(const char*, HandleType_t*) override { std::abort(); }
 	Handle_t CreateHandle(HandleType_t, void*, IdentityToken_t*, IdentityToken_t*, HandleError*) override { std::abort(); }
 	HandleError CloneHandle(Handle_t, Handle_t*, IdentityToken_t*, const HandleSecurity*) override { std::abort(); }
-	HandleError ReadHandle(Handle_t, HandleType_t, const HandleSecurity*, void**) override { std::abort(); }
 	bool InitAccessDefaults(TypeAccess*, HandleAccess*) override { std::abort(); }
 	Handle_t FastCloneHandle(Handle_t) override { std::abort(); }
 	bool TypeCheck(HandleType_t, HandleType_t) override { std::abort(); }
@@ -110,4 +127,19 @@ public:
 private:
 	Handle_t next = 100;
 	std::map<Handle_t, WebSocketClient*> clients;
+	std::map<Handle_t, WebSocketServer*> servers;
+};
+
+// Match plugin handle lifetime, including cleanup on a failed assertion.
+class SocketHandle
+{
+public:
+	explicit SocketHandle(cell_t handle) : value(handle) {
+		if (!value)
+			throw std::runtime_error("Could not create socket handle");
+	}
+	~SocketHandle() { handlesys->FreeHandle(value, nullptr); }
+	SocketHandle(const SocketHandle&) = delete;
+	SocketHandle& operator=(const SocketHandle&) = delete;
+	const cell_t value;
 };

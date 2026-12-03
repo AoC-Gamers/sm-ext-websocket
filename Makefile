@@ -39,7 +39,7 @@ test test-ci:
 test-http-linux test-websocket-linux:
 	cmake -S "$(ROOT)/tests/native" -B "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" -DTRANSPORT_TEST_SDK=$(SM)
 	cmake --build "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" --parallel $(JOBS) --target $(if $(filter test-http-linux,$@),http_client_test,websocket_keyvalues_test)
-	ctest --test-dir "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" -R $(if $(filter test-http-linux,$@),http_loopback,websocket_keyvalues) --output-on-failure
+	ctest --test-dir "$(ROOT)/.build/tests/$(patsubst test-%-linux,%,$@)/$(SM)" -R $(if $(filter test-http-linux,$@),http_loopback,^websocket_) --output-on-failure
 
 sonar-coverage:
 	$(PYTHON) "$(ROOT)/scripts/tools/make_sonar.py" coverage --sdk "$(SM)" --compile-commands "$(ROOT)/.build/linux/$(SM)/compile_commands.json"

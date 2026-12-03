@@ -364,7 +364,9 @@ static cell_t ws_PingInterval(IPluginContext *pContext, const cell_t *params)
 	if (!pWebSocketClient) return 0;
 
 	if (params[0] == 2) {
-		pWebSocketClient->m_webSocket->setPingInterval(params[2]);
+		auto timeouts = pWebSocketClient->m_webSocket->getTimeouts();
+		timeouts.pingIntervalSecs = params[2];
+		pWebSocketClient->m_webSocket->setTimeouts(timeouts);
 		return 1;
 	}
 

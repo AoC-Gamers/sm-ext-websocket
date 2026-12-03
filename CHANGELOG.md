@@ -11,6 +11,8 @@
 
 ### Corregido
 
+- El cliente conserva el intervalo de ping al cambiar otro tiempo de espera.
+
 - Las operaciones JSON verifican la versión de la interfaz nativa del proveedor
   antes de usarla. Se admiten `IJsonManager` v3 (sm-ext-json 1.1.5f) y v4 (1.1.6),
   con liberación de memoria según el contrato de cada versión.
