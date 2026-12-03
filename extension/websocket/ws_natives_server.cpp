@@ -392,18 +392,26 @@ static cell_t ws_HostnameValidation(IPluginContext *pContext, const cell_t *para
 	return !pWebsocketServer->m_tlsOptions.disable_hostname_validation;
 }
 
-template <std::atomic<cell_t> WebSocketServer::*Limit>
-static cell_t ws_InboundLimit(IPluginContext* context, const cell_t* params)
+static cell_t ReadOrSetMessageLimit(IPluginContext* context, const cell_t* params, std::atomic<cell_t>& limit)
 {
-	auto* server = GetWsServerPointer(context, params[1]);
-	if (!server) return 0;
-	auto& limit = server->*Limit;
 	if (params[0] == 1)
 		return limit.load();
 	if (params[2] < 0)
 		return context->ThrowNativeError("WebSocket server message limits must be non-negative");
 	limit.store(params[2]);
 	return 1;
+}
+
+static cell_t ws_MaxMessageBytes(IPluginContext* context, const cell_t* params)
+{
+	auto* server = GetWsServerPointer(context, params[1]);
+	return server ? ReadOrSetMessageLimit(context, params, server->maxMessageBytes) : 0;
+}
+
+static cell_t ws_MaxPendingMessagesPerClient(IPluginContext* context, const cell_t* params)
+{
+	auto* server = GetWsServerPointer(context, params[1]);
+	return server ? ReadOrSetMessageLimit(context, params, server->maxPendingMessagesPerClient) : 0;
 }
 
 static cell_t ws_MaxConnectionsPerIp(IPluginContext *pContext, const cell_t *params)
@@ -564,10 +572,10 @@ const sp_nativeinfo_t ws_natives_server[] =
 	{"WebSocketServer.TLSEnabled.set",              ws_TLSEnabled},
 	{"WebSocketServer.HostnameValidation.get",      ws_HostnameValidation},
 	{"WebSocketServer.HostnameValidation.set",      ws_HostnameValidation},
-	{"WebSocketServer.MaxMessageBytes.get",          ws_InboundLimit<&WebSocketServer::maxMessageBytes>},
-	{"WebSocketServer.MaxMessageBytes.set",          ws_InboundLimit<&WebSocketServer::maxMessageBytes>},
-	{"WebSocketServer.MaxPendingMessagesPerClient.get", ws_InboundLimit<&WebSocketServer::maxPendingMessagesPerClient>},
-	{"WebSocketServer.MaxPendingMessagesPerClient.set", ws_InboundLimit<&WebSocketServer::maxPendingMessagesPerClient>},
+	{"WebSocketServer.MaxMessageBytes.get",          ws_MaxMessageBytes},
+	{"WebSocketServer.MaxMessageBytes.set",          ws_MaxMessageBytes},
+	{"WebSocketServer.MaxPendingMessagesPerClient.get", ws_MaxPendingMessagesPerClient},
+	{"WebSocketServer.MaxPendingMessagesPerClient.set", ws_MaxPendingMessagesPerClient},
 	{"WebSocketServer.MaxConnectionsPerIp.get",     ws_MaxConnectionsPerIp},
 	{"WebSocketServer.MaxConnectionsPerIp.set",     ws_MaxConnectionsPerIp},
 	{"WebSocketServer.GetConnectionCountForIp",     ws_GetConnectionCountForIp},
