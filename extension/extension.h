@@ -32,6 +32,7 @@ public:
 private:
 	SourceMod::SMInterface* GetJsonProvider();
 	SourceMod::SMInterface* jsonProvider = nullptr;
+	bool requestingJsonProvider = false;
 };
 
 class WsClientHandler : public IHandleTypeDispatch

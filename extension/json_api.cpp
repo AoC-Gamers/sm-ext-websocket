@@ -66,15 +66,18 @@ SourceMod::SMInterface* WebsocketExtension::GetJsonProvider()
 	if (!jsonProvider) {
 		// Request each version explicitly. Check the actual version in the
 		// caller before casting: SourceMod may return a newer provider.
+		requestingJsonProvider = true;
 		if (!sharesys->RequestInterface(SMINTERFACE_JSONMANAGER_NAME, json_v4::version, myself, &jsonProvider))
 			sharesys->RequestInterface(SMINTERFACE_JSONMANAGER_NAME, json_v3::version, myself, &jsonProvider);
+		requestingJsonProvider = false;
 	}
 	return jsonProvider;
 }
 
 bool WebsocketExtension::QueryInterfaceDrop(SourceMod::SMInterface* provider)
 {
-	return provider == jsonProvider;
+	// SourceMod asks during RequestInterface, before it fills jsonProvider.
+	return requestingJsonProvider || provider == jsonProvider;
 }
 
 void WebsocketExtension::NotifyInterfaceDrop(SourceMod::SMInterface* provider)
