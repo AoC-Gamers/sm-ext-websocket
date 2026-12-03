@@ -129,6 +129,8 @@ jobs:
         if: matrix.platform == 'windows'
       - run: make test-ci
       - run: make "build-exts-$PLATFORM"
+      - if: matrix.platform == 'linux'
+        run: make test-http-linux
       - run: tar -czf build.tgz -C ".build/$PLATFORM/$SM" complete.json package
       - uses: actions/upload-artifact@v7
         with:

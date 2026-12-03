@@ -15,20 +15,28 @@ INCLUDES = Path("addons/sourcemod/scripting/include")
 EXTENSIONS = Path("addons/sourcemod/extensions")
 
 
+def is_elf_library(data, bits):
+    elf_class, machine = (1, 3) if bits == 32 else (2, 62)
+    return (len(data) >= 64 and data[:7] == b"\x7fELF" + bytes([elf_class, 1, 1])
+            and struct.unpack_from("<HH", data, 16) == (3, machine))
+
+
+def is_pe_library(data, bits):
+    if len(data) < 64 or data[:2] != b"MZ":
+        return False
+    offset = struct.unpack_from("<I", data, 60)[0]
+    if offset + 26 > len(data) or data[offset:offset + 4] != b"PE\0\0":
+        return False
+    machine = struct.unpack_from("<H", data, offset + 4)[0]
+    flags, magic = struct.unpack_from("<HH", data, offset + 22)
+    expected = (0x14c, 0x10b) if bits == 32 else (0x8664, 0x20b)
+    return bool(flags & 0x2000) and (machine, magic) == expected
+
+
 def check_binary(data, platform, bits):
-    if platform == "linux":
-        cls, machine = (1, 3) if bits == 32 else (2, 62)
-        if (len(data) >= 64 and data[:7] == b"\x7fELF" + bytes([cls, 1, 1])
-                and struct.unpack_from("<HH", data, 16) == (3, machine)):
-            return
-    elif len(data) >= 64 and data[:2] == b"MZ":
-        offset = struct.unpack_from("<I", data, 60)[0]
-        if offset + 26 <= len(data) and data[offset:offset + 4] == b"PE\0\0":
-            machine = struct.unpack_from("<H", data, offset + 4)[0]
-            flags, magic = struct.unpack_from("<HH", data, offset + 22)
-            if flags & 0x2000 and (machine, magic) == ((0x14c, 0x10b) if bits == 32 else (0x8664, 0x20b)):
-                return
-    raise ValueError(f"Expected {platform} {bits}-bit shared library")
+    valid = is_elf_library(data, bits) if platform == "linux" else is_pe_library(data, bits)
+    if not valid:
+        raise ValueError(f"Expected {platform} {bits}-bit shared library")
 
 
 def payload(platform, sdk):

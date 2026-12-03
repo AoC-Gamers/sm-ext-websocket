@@ -23,23 +23,27 @@ class SonarError(Exception):
     pass
 
 
+def dotenv_pairs(path):
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.strip().partition("=")
+        if not separator or key.startswith("#"):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        yield key.strip(), value
+
+
 def configuration(root):
     # Read values as data, never source shell commands. Explicit environment wins.
     env = os.environ.copy()
     for name, allowed in ((".env", SETTINGS), (".env.secret", {"SONAR_TOKEN"})):
-        path = root / name
-        if not path.is_file():
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = (part.strip() for part in line.split("=", 1))
+        for key, value in dotenv_pairs(root / name):
             if name == ".env" and key == "SONAR_TOKEN":
                 raise SonarError("SONAR_TOKEN debe estar en .env.secret o en el entorno.")
             if key in allowed:
-                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-                    value = value[1:-1]
                 env.setdefault(key, value)
     return env
 
@@ -65,6 +69,25 @@ def scanner_context(env):
     return base, project, name, wait, timeout
 
 
+def x86_extension_command(root, entry):
+    directory = Path(entry["directory"])
+    if not directory.is_absolute():
+        raise SonarError("La base debe conservar directorios absolutos del build real.")
+    source = (directory / entry["file"]).resolve()
+    if not source.is_relative_to(root / "extension"):
+        return None
+    args = entry.get("arguments")
+    if args is None:
+        args = shlex.split(entry["command"])
+    if "-m64" in args:
+        return None
+    if not isinstance(args, list) or not all(isinstance(v, str) for v in args) or "-m32" not in args:
+        raise SonarError("El análisis requiere las órdenes reales de compilación x86 (-m32).")
+    normalized = {**entry, "file": str(source), "arguments": args}
+    normalized.pop("command", None)
+    return normalized
+
+
 def compilation_database(root, path):
     path = Path(path)
     if not path.is_absolute():
@@ -76,21 +99,9 @@ def compilation_database(root, path):
         raise SonarError("La base de compilación debe ser una lista.")
     selected = {}
     for entry in entries:
-        directory = Path(entry["directory"])
-        if not directory.is_absolute():
-            raise SonarError("La base debe conservar directorios absolutos del build real.")
-        source = (directory / entry["file"]).resolve()
-        if not source.is_relative_to(root / "extension"):
-            continue
-        args = entry.get("arguments")
-        if args is None:
-            args = shlex.split(entry["command"])
-        if "-m64" in args:
-            continue
-        if not isinstance(args, list) or not all(isinstance(v, str) for v in args) or "-m32" not in args:
-            raise SonarError("El análisis requiere las órdenes reales de compilación x86 (-m32).")
-        selected[source] = {**entry, "file": str(source), "arguments": args}
-        selected[source].pop("command", None)
+        normalized = x86_extension_command(root, entry)
+        if normalized is not None:
+            selected[Path(normalized["file"])] = normalized
     expected = {p.resolve() for p in (root / "extension").rglob("*") if p.suffix in {".c", ".cpp"}}
     if not expected or set(selected) != expected:
         raise SonarError("La base no cubre exactamente las unidades C/C++ de extension/.")
@@ -122,75 +133,88 @@ def compiler_query(entry):
     return [*command, "-dM", "-E", "-v", "-x", language, "-"]
 
 
-def compiler_identity(entries, root, env):
-    # Compilation databases omit predefined compiler macros. AMTL checks the
-    # real compiler identity/version; querying it preserves that branch instead
-    # of suppressing #error or inventing a compiler version for the analyzer.
-    cache = {}
-    contexts = []
-    names = {"__GNUC__", "__GNUC_MINOR__", "__GNUC_PATCHLEVEL__", "__GNUG__",
-             "__clang__", "__clang_major__", "__clang_minor__", "__clang_patchlevel__",
-             "__linux__", "__linux", "linux", "__unix__", "__unix", "unix",
-             "__i386__", "__i386", "i386", "__ILP32__", "_ILP32", "__ELF__",
-             "__SIZEOF_POINTER__", "__SIZEOF_LONG__", "__SIZEOF_SIZE_T__"}
-    for entry in entries:
-        args = entry["arguments"]
-        language = "c" if Path(entry["file"]).suffix == ".c" else "c++"
-        command = compiler_query(entry)
-        key = (entry["directory"], *command)
-        if key not in cache:
-            result = subprocess.run(command, input="", cwd=entry["directory"], env={**env, "LC_ALL": "C"},
-                                    capture_output=True, text=True)
-            if result.returncode:
-                raise SonarError("No se pudieron consultar las macros del compilador real.")
-            macros = {name: value for name, value in re.findall(r"^#define (\w+) (\d+)$", result.stdout, re.M)
-                      if name in names}
-            if "__GNUC__" not in macros and "__clang__" not in macros:
-                raise SonarError("El análisis Linux requiere identidad GCC/Clang verificable.")
-            includes = []
+IDENTITY_MACROS = {
+    "__GNUC__", "__GNUC_MINOR__", "__GNUC_PATCHLEVEL__", "__GNUG__",
+    "__clang__", "__clang_major__", "__clang_minor__", "__clang_patchlevel__",
+    "__linux__", "__linux", "linux", "__unix__", "__unix", "unix",
+    "__i386__", "__i386", "i386", "__ILP32__", "_ILP32", "__ELF__",
+    "__SIZEOF_POINTER__", "__SIZEOF_LONG__", "__SIZEOF_SIZE_T__",
+}
+
+
+def implicit_includes(stderr, cwd):
+    includes = []
+    searching = False
+    for line in map(str.strip, stderr.splitlines()):
+        if line == "#include <...> search starts here:":
+            searching = True
+        elif line == "End of search list.":
             searching = False
-            for line in result.stderr.splitlines():
-                if line.strip() == "#include <...> search starts here:":
-                    searching = True
-                elif line.strip() == "End of search list.":
-                    searching = False
-                elif searching:
-                    directory = (Path(entry["directory"]) / line.strip()).resolve()
-                    if directory.is_dir():
-                        includes.append(str(directory))
-            if not includes:
-                raise SonarError("No se pudieron consultar los includes implícitos del compilador.")
-            predefined = dict(re.findall(r"^#define (\S+) (.*)$", result.stdout, re.M))
-            cache[key] = (macros, predefined, includes)
-        macros, predefined, includes = cache[key]
-        if language == "c++":
-            contexts.append((predefined, includes))
-        for name, value in macros.items():
-            if not any(a == "-D" + name or a.startswith("-D" + name + "=") or a == "-U" + name for a in args):
-                args.append(f"-D{name}={value}")
-    # Headers are indexed independently by CXX and have no translation-unit
-    # command. Supply common C++ defaults without discarding per-file flags.
+        elif searching:
+            directory = (Path(cwd) / line).resolve()
+            if directory.is_dir():
+                includes.append(str(directory))
+    if not includes:
+        raise SonarError("No se pudieron consultar los includes implícitos del compilador.")
+    return includes
+
+
+def probe_compiler(command, cwd, env):
+    result = subprocess.run(command, input="", cwd=cwd, env={**env, "LC_ALL": "C"},
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise SonarError("No se pudieron consultar las macros del compilador real.")
+    macros = {name: value for name, value in re.findall(r"^#define (\w+) (\d+)$", result.stdout, re.M)
+              if name in IDENTITY_MACROS}
+    if "__GNUC__" not in macros and "__clang__" not in macros:
+        raise SonarError("El análisis Linux requiere identidad GCC/Clang verificable.")
+    predefined = dict(re.findall(r"^#define (\S+) (.*)$", result.stdout, re.M))
+    return macros, predefined, implicit_includes(result.stderr, cwd)
+
+
+def add_identity_macros(args, macros):
+    for name, value in macros.items():
+        if not any(a == "-D" + name or a.startswith("-D" + name + "=") or a == "-U" + name for a in args):
+            args.append(f"-D{name}={value}")
+
+
+def include_directories(entry):
+    args = iter(entry["arguments"])
+    for arg in args:
+        for option in ("-isystem", "-iquote", "-idirafter", "-I"):
+            if arg.startswith(option):
+                value = arg[len(option):] or next(args, "")
+                if value:
+                    yield str((Path(entry["directory"]) / value).resolve())
+                break
+
+
+def header_context(entries, contexts):
+    # Headers have no per-file command. Keep defines common to all C++ units.
     if not contexts:
         raise SonarError("La base debe incluir unidades C++ de la extensión.")
     common = dict(contexts[0][0])
     for macros, _ in contexts[1:]:
         common = {k: v for k, v in common.items() if macros.get(k) == v}
-    # The compiler has already applied ordered -D/-U flags. Replaying them as
-    # an unordered set would lose redefinitions and undefine-then-define order.
-    directories = []
+    directories = [path for entry in entries for path in include_directories(entry)]
+    directories.extend(path for _, includes in contexts for path in includes)
+    return {"file": "__global__", "defines": common, "includes": list(dict.fromkeys(directories))}
+
+
+def compiler_identity(entries, env):
+    cache = {}
+    contexts = []
     for entry in entries:
-        args = iter(entry["arguments"])
-        for arg in args:
-            for option in ("-isystem", "-iquote", "-idirafter", "-I"):
-                if arg == option or arg.startswith(option) and len(arg) > len(option):
-                    value = next(args, "") if arg == option else arg[len(option):]
-                    if value:
-                        directories.append(str((Path(entry["directory"]) / value).resolve()))
-                    break
-    directories += [directory for _, includes in contexts for directory in includes]
-    global_context = {"file": "__global__", "defines": common,
-                      "includes": list(dict.fromkeys(directories))}
-    return entries, global_context
+        command = compiler_query(entry)
+        cwd = entry["directory"]
+        key = (cwd, *command)
+        if key not in cache:
+            cache[key] = probe_compiler(command, cwd, env)
+        macros, predefined, includes = cache[key]
+        add_identity_macros(entry["arguments"], macros)
+        if Path(entry["file"]).suffix != ".c":
+            contexts.append((predefined, includes))
+    return entries, header_context(entries, contexts)
 
 
 def redact(text, token):
@@ -218,12 +242,12 @@ def validate_cppcheck(result, output, root, token):
         raise SonarError(f"Análisis Cppcheck incompleto; diagnóstico en {diagnostic.relative_to(root)}. Scanner cancelado.")
 
 
-def measure_coverage(root, output, env):
+def measure_coverage(root, output, env, sdk):
     # Each scan builds and executes its own instrumented binaries in a fresh directory.
     build = output / "native"
     commands = [
         ["cmake", "-S", str(root / "tests/native"), "-B", str(build),
-         "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_BUILD_TYPE=Debug",
+         f"-DHTTP_TEST_SDK={sdk}", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_BUILD_TYPE=Debug",
          "-DCMAKE_CXX_FLAGS=-m32 --coverage"],
         ["cmake", "--build", str(build)],
         ["ctest", "--test-dir", str(build), "--output-on-failure"],
@@ -231,6 +255,8 @@ def measure_coverage(root, output, env):
          "--sonarqube-metric", "line", "--sonarqube", str(output / "native.xml"), str(build)],
         [sys.executable, "-m", "coverage", "run", "--source=scripts", "-m",
          "unittest", "discover", "-s", "tests/python"],
+        [sys.executable, "-m", "coverage", "run", "--append", "--source=scripts", "-m",
+         "unittest", "discover", "-s", "tests/sonar"],
         [sys.executable, "-m", "coverage", "xml", "-o", str(output / "python.xml")],
     ]
     for command in commands:
@@ -243,7 +269,7 @@ def measure_coverage(root, output, env):
         raise SonarError("El informe Python no contiene líneas ejecutadas.")
 
 
-def run(action, default_database, root=ROOT):
+def run(action, default_database, root=ROOT, sdk="sm1.12"):
     env = configuration(root)
     context = scanner_context(env) if action == "analyze" else None
     local_env = {k: v for k, v in env.items() if not k.startswith("SONAR_")}
@@ -251,14 +277,14 @@ def run(action, default_database, root=ROOT):
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
     if action in {"coverage", "analyze"}:
-        measure_coverage(root, output, local_env)
+        measure_coverage(root, output, local_env, sdk)
         if action == "coverage":
             print(f"[sonar] Cobertura medida en {output.relative_to(root)}")
             return
     cppcheck = executable(env.get("SONAR_CPPCHECK") or "cppcheck", root)
     scanner = executable(env.get("SONAR_SCANNER") or "sonar-scanner", root) if context else None
     entries = compilation_database(root, env.get("SONAR_COMPILE_COMMANDS") or default_database)
-    entries, global_context = compiler_identity(entries, root, local_env)
+    entries, global_context = compiler_identity(entries, local_env)
     database = output / "compile_commands.json"
     database.write_text(json.dumps(entries, indent=2) + "\n")
     cxx_database = output / "cxx-compilation.json"
@@ -298,9 +324,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("analyze", "cppcheck", "coverage"))
     parser.add_argument("--compile-commands", required=True)
+    parser.add_argument("--sdk", choices=("sm1.12", "sm1.13"), default="sm1.12")
     args = parser.parse_args()
     try:
-        run(args.action, args.compile_commands)
+        run(args.action, args.compile_commands, sdk=args.sdk)
     except (SonarError, OSError, ValueError, KeyError, TypeError):
         # Do not expose configuration values or subprocess output in a traceback.
         error = sys.exc_info()[1]

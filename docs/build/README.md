@@ -74,9 +74,11 @@ se seleccionan con `L4D2_EXT_LINUX_RUNNER` y `L4D2_EXT_WINDOWS_RUNNER`.
 Para análisis local, compila Linux y ejecuta `make sonar-cppcheck` con Cppcheck
 en PATH. El adaptador usa las órdenes x86 del build y las macros del compilador.
 `make sonar-coverage` mide las líneas ejecutadas por las pruebas nativas (GCC
-multilib y gcovr con soporte de `--sonarqube-metric line`) y las pruebas de empaquetado (coverage.py).
+multilib y gcovr con soporte de `--sonarqube-metric line`) y de las pruebas
+Python de empaquetado y análisis local (coverage.py).
 `make sonar` regenera ambos informes, ejecuta Cppcheck y los envía al servidor
-configurado con SonarScanner. La cobertura nativa mide la cola que ejercitan las
-pruebas. Los resultados de compilación para las demás unidades se validan por separado.
+configurado con SonarScanner. La cobertura nativa incluye la cola de callbacks y las solicitudes HTTP a un
+servidor de loopback. Para repetir solo las pruebas HTTP, ejecuta
+`make test-http-linux SM=sm1.12` después del build Linux del mismo SDK.
 Copia `.env.example` a `.env` y configura el token mediante el entorno o
 `.env.secret` con permisos privados. Las variables del proceso tienen prioridad.
