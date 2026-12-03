@@ -9,6 +9,11 @@
   `#include <json>` antes de `#include <websocket>`. Se conservan los natives
   y los valores de los modos para los plugins ya compilados.
 
+### Corregido
+
+- Las operaciones JSON verifican la versión de la interfaz nativa del proveedor
+  antes de usarla. La versión compatible es `IJsonManager` v3 (sm-ext-json 1.1.5f).
+
 ### Desarrollo
 
 - Compilación, empaquetado y verificación mediante Make para Linux y Windows.

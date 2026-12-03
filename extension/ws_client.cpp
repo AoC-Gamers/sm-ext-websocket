@@ -142,7 +142,7 @@ void WsMessageTaskContext::OnCompleted()
 			IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 			if (!pJsonManager)
 			{
-				smutils->LogError(myself, "JSON extension not loaded, cannot process JSON message");
+				smutils->LogError(myself, "JSON operations require sm-ext-json with IJsonManager v3, cannot process JSON message");
 				return;
 			}
 

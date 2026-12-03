@@ -26,7 +26,7 @@ void HttpRequest::SetJsonBody(JsonValue* json)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		smutils->LogError(myself, "JSON extension not loaded, cannot set JSON body");
+		smutils->LogError(myself, "JSON operations require sm-ext-json with IJsonManager v3, cannot set JSON body");
 		return;
 	}
 

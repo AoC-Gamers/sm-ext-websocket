@@ -14,7 +14,7 @@ WsServerHandler g_WsServerHandler;
 HttpHandler g_HttpHandler;
 
 ThreadSafeQueue<ITaskContext *> g_TaskQueue;
-IJsonManager* g_pJsonManager = nullptr;
+static IJsonManager* g_pJsonManager = nullptr;
 
 static void OnGameFrame(bool simulating) {
 	int count = 0;
@@ -63,7 +63,14 @@ IJsonManager* WebsocketExtension::GetJsonManager()
 {
 	if (!g_pJsonManager)
 	{
-		SM_GET_LATE_IFACE(JSONMANAGER, g_pJsonManager);
+		SourceMod::SMInterface* provider = nullptr;
+		// SourceMod also returns newer interfaces whose provider claims backward
+		// compatibility. The JSON vtable changed in v4, so check before casting.
+		if (sharesys->RequestInterface(SM_MKIFACE(JSONMANAGER), myself, &provider)
+			&& provider->GetInterfaceVersion() == SMINTERFACE_JSONMANAGER_VERSION)
+		{
+			g_pJsonManager = static_cast<IJsonManager*>(provider);
+		}
 	}
 	return g_pJsonManager;
 }

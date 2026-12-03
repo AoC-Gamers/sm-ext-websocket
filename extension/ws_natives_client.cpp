@@ -284,7 +284,7 @@ static cell_t ws_WriteJSON(IPluginContext *pContext, const cell_t *params)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		return pContext->ThrowNativeError("JSON extension not loaded");
+		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
 	}
 
 	WebSocketClient* pWebSocketClient = GetWsPointer(pContext, params[1]);

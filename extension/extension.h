@@ -52,7 +52,6 @@ extern WsClientHandler g_WsClientHandler;
 extern WsServerHandler g_WsServerHandler;
 extern HttpHandler g_HttpHandler;
 extern ThreadSafeQueue<ITaskContext *> g_TaskQueue;
-extern IJsonManager *g_pJsonManager;
 
 extern const sp_nativeinfo_t ws_natives[];
 extern const sp_nativeinfo_t ws_natives_server[];

@@ -63,7 +63,7 @@ static cell_t http_PostJson(IPluginContext *pContext, const cell_t *params)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		return pContext->ThrowNativeError("JSON extension not loaded");
+		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
 	}
 
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
@@ -130,7 +130,7 @@ static cell_t http_PutJson(IPluginContext *pContext, const cell_t *params)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		return pContext->ThrowNativeError("JSON extension not loaded");
+		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
 	}
 
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
@@ -161,7 +161,7 @@ static cell_t http_PatchJson(IPluginContext *pContext, const cell_t *params)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		return pContext->ThrowNativeError("JSON extension not loaded");
+		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
 	}
 
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
@@ -226,7 +226,7 @@ static cell_t http_SetJsonBody(IPluginContext *pContext, const cell_t *params)
 	IJsonManager* pJsonManager = g_WebsocketExt.GetJsonManager();
 	if (!pJsonManager)
 	{
-		return pContext->ThrowNativeError("JSON extension not loaded");
+		return pContext->ThrowNativeError("JSON operations require sm-ext-json with IJsonManager v3");
 	}
 
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
