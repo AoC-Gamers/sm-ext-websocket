@@ -1,4 +1,5 @@
 #include "ws_client.h"
+#include <IXUserAgent.h>
 
 static WebSocketClient *GetWsPointer(IPluginContext *pContext, Handle_t Handle)
 {

@@ -1,9 +1,11 @@
 #include "extension.h"
-#include <ws_client.h>
-#include <ws_server.h>
-#include <http_request.h>
+#include "websocket/ws_client.h"
+#include "websocket/ws_server.h"
+#include "http/http_request.h"
 
-#define MAX_PROCESS 10
+#include <IXUserAgent.h>
+
+constexpr unsigned int maxTasksPerFrame = 10;
 
 WebsocketExtension g_WebsocketExt;
 SMEXT_LINK(&g_WebsocketExt);
@@ -13,23 +15,11 @@ WsClientHandler g_WsClientHandler;
 WsServerHandler g_WsServerHandler;
 HttpHandler g_HttpHandler;
 
-ThreadSafeQueue<ITaskContext *> g_TaskQueue;
+TaskQueue g_TaskQueue;
 
-static void OnGameFrame(bool simulating) {
-	int count = 0;
-	ITaskContext *context = nullptr;
-
-	while (count < MAX_PROCESS) {
-		if (!g_TaskQueue.TryPop(context)) {
-			break;
-		}
-
-		if (context) {
-			context->OnCompleted();
-			delete context;
-			count++;
-		}
-	}
+static void OnGameFrame(bool)
+{
+	g_TaskQueue.CompleteFrame(maxTasksPerFrame);
 }
 
 bool WebsocketExtension::SDK_OnLoad(char* error, size_t maxlen, bool late)

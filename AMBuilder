@@ -10,19 +10,19 @@ for cxx in builder.targets:
 
   binary.sources += [
     'extension/extension.cpp',
-    'extension/json_api.cpp',
-    'extension/ws_client.cpp',
-    'extension/ws_server.cpp',
-    'extension/http_request.cpp',
-    'extension/http_natives.cpp',
-    'extension/ws_natives_client.cpp',
-    'extension/ws_natives_server.cpp',
+    'extension/core/task_queue.cpp',
+    'extension/json/json_api.cpp',
+    'extension/websocket/ws_client.cpp',
+    'extension/websocket/ws_server.cpp',
+    'extension/http/http_request.cpp',
+    'extension/http/http_natives.cpp',
+    'extension/websocket/ws_natives_client.cpp',
+    'extension/websocket/ws_natives_server.cpp',
     os.path.join(Extension.sm_root, 'public', 'smsdk_ext.cpp'),
   ]
 
   binary.compiler.includes += [
     os.path.join(builder.sourcePath, 'extension'),
-    os.path.join(builder.sourcePath, 'extension', 'public'),
     os.path.join(builder.sourcePath, 'third_party', 'ixwebsocket', 'ixwebsocket'),
     os.path.join(builder.sourcePath, 'third_party', 'zlib'),
   ]

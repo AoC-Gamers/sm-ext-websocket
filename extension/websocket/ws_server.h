@@ -2,6 +2,8 @@
 #define WEBSOCKETEXTENSION_WS_SERVER_H
 
 #include "extension.h"
+#include "core/task_queue.h"
+#include <IXWebSocketServer.h>
 
 class WebSocketServer
 {

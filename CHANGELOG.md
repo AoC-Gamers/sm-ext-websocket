@@ -17,6 +17,9 @@
 
 ### Desarrollo
 
+- Código C++ organizado por componente y pruebas nativas para la entrega de callbacks
+  por frame y el cierre de clientes y servidores WebSocket.
+
 - Compilación, empaquetado y verificación mediante Make para Linux y Windows.
   Cada instalador contiene la extensión x86 y x64, la API SourcePawn y los
   avisos de las bibliotecas distribuidas.

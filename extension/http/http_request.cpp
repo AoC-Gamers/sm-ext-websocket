@@ -92,8 +92,7 @@ void HttpRequest::onResponse(const ix::HttpResponsePtr response, cell_t value)
 		m_responseHeaders = response->headers;
 	}
 
-	HttpResponseTaskContext *context = new HttpResponseTaskContext(this, response, value);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<HttpResponseTaskContext>(this, response, value));
 }
 
 void HttpResponseTaskContext::OnCompleted()
@@ -110,63 +109,26 @@ void HttpResponseTaskContext::OnCompleted()
 	handlesys->FreeHandle(m_client->m_httpclient_handle, &sec);
 }
 
-bool HttpRequest::Get(IPluginFunction *callback, cell_t value)
+bool HttpRequest::Send(const char* method, cell_t value)
 {
-	m_request->verb = "GET";
+	m_request->verb = method;
 	return m_httpclient.performRequest(m_request,
 		[this, value](const ix::HttpResponsePtr& response) {
 			onResponse(response, value);
 		});
 }
 
-bool HttpRequest::PostJson(const std::string& body, IPluginFunction *callback, cell_t value)
+bool HttpRequest::SendJson(const char* method, const std::string& body, cell_t value)
 {
-	m_request->verb = "POST";
 	SetJsonBody(body);
-	return m_httpclient.performRequest(m_request,
-		[this, value](const ix::HttpResponsePtr& response) {
-			onResponse(response, value);
-		});
+	return Send(method, value);
 }
 
-bool HttpRequest::PutJson(const std::string& body, IPluginFunction *callback, cell_t value)
+bool HttpRequest::PostForm(cell_t value)
 {
-	m_request->verb = "PUT";
-	SetJsonBody(body);
-	return m_httpclient.performRequest(m_request,
-		[this, value](const ix::HttpResponsePtr& response) {
-			onResponse(response, value);
-		});
-}
-
-bool HttpRequest::PatchJson(const std::string& body, IPluginFunction *callback, cell_t value)
-{
-	m_request->verb = "PATCH";
-	SetJsonBody(body);
-	return m_httpclient.performRequest(m_request,
-		[this, value](const ix::HttpResponsePtr& response) {
-			onResponse(response, value);
-		});
-}
-
-bool HttpRequest::PostForm(IPluginFunction *callback, cell_t value)
-{
-	m_request->verb = "POST";
 	m_request->body = BuildFormData();
 	m_request->extraHeaders["Content-Type"] = "application/x-www-form-urlencoded";
-	return m_httpclient.performRequest(m_request,
-		[this, value](const ix::HttpResponsePtr& response) {
-			onResponse(response, value);
-		});
-}
-
-bool HttpRequest::Delete(IPluginFunction *callback, cell_t value)
-{
-	m_request->verb = "DELETE";
-	return m_httpclient.performRequest(m_request,
-		[this, value](const ix::HttpResponsePtr& response) {
-			onResponse(response, value);
-		});
+	return Send("POST", value);
 }
 
 std::string HttpRequest::BuildFormData()

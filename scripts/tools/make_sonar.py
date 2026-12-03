@@ -218,18 +218,47 @@ def validate_cppcheck(result, output, root, token):
         raise SonarError(f"Análisis Cppcheck incompleto; diagnóstico en {diagnostic.relative_to(root)}. Scanner cancelado.")
 
 
+def measure_coverage(root, output, env):
+    # Each scan builds and executes its own instrumented binaries in a fresh directory.
+    build = output / "native"
+    commands = [
+        ["cmake", "-S", str(root / "tests/native"), "-B", str(build),
+         "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_BUILD_TYPE=Debug",
+         "-DCMAKE_CXX_FLAGS=-m32 --coverage"],
+        ["cmake", "--build", str(build)],
+        ["ctest", "--test-dir", str(build), "--output-on-failure"],
+        ["gcovr", "--root", str(root), "--filter", "extension/",
+         "--sonarqube-metric", "line", "--sonarqube", str(output / "native.xml"), str(build)],
+        [sys.executable, "-m", "coverage", "run", "--source=scripts", "-m",
+         "unittest", "discover", "-s", "tests/python"],
+        [sys.executable, "-m", "coverage", "xml", "-o", str(output / "python.xml")],
+    ]
+    for command in commands:
+        result = subprocess.run(command, cwd=root, env={**env, "COVERAGE_FILE": str(output / ".coverage")})
+        if result.returncode:
+            raise SonarError("Falló la medición de cobertura: " + " ".join(command[:3]))
+    if not ET.parse(output / "native.xml").findall(".//lineToCover[@covered='true']"):
+        raise SonarError("El informe nativo no contiene líneas ejecutadas.")
+    if not any(int(line.get("hits", "0")) for line in ET.parse(output / "python.xml").iter("line")):
+        raise SonarError("El informe Python no contiene líneas ejecutadas.")
+
+
 def run(action, default_database, root=ROOT):
     env = configuration(root)
     context = scanner_context(env) if action == "analyze" else None
-    cppcheck = executable(env.get("SONAR_CPPCHECK") or "cppcheck", root)
-    scanner = executable(env.get("SONAR_SCANNER") or "sonar-scanner", root) if context else None
-    entries = compilation_database(root, env.get("SONAR_COMPILE_COMMANDS") or default_database)
     local_env = {k: v for k, v in env.items() if not k.startswith("SONAR_")}
-    entries, global_context = compiler_identity(entries, root, local_env)
-    # Each run gets a private output directory. A failed run cannot reuse old XML.
     parent = root / ".build/sonar"
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    if action in {"coverage", "analyze"}:
+        measure_coverage(root, output, local_env)
+        if action == "coverage":
+            print(f"[sonar] Cobertura medida en {output.relative_to(root)}")
+            return
+    cppcheck = executable(env.get("SONAR_CPPCHECK") or "cppcheck", root)
+    scanner = executable(env.get("SONAR_SCANNER") or "sonar-scanner", root) if context else None
+    entries = compilation_database(root, env.get("SONAR_COMPILE_COMMANDS") or default_database)
+    entries, global_context = compiler_identity(entries, root, local_env)
     database = output / "compile_commands.json"
     database.write_text(json.dumps(entries, indent=2) + "\n")
     cxx_database = output / "cxx-compilation.json"
@@ -248,6 +277,8 @@ def run(action, default_database, root=ROOT):
     result = subprocess.run([scanner, f"-Dsonar.host.url={base}", f"-Dsonar.projectKey={project}",
                              f"-Dsonar.projectName={name}",
                              "-Dsonar.sourceEncoding=UTF-8",
+                             f"-Dsonar.coverageReportPaths={output / 'native.xml'}",
+                             f"-Dsonar.python.coverage.reportPaths={output / 'python.xml'}",
                              "-Dsonar.sources=extension,scripts",
                              "-Dsonar.exclusions=**/__pycache__/**",
                              "-Dsonar.cxx.file.suffixes=.c,.cc,.cpp,.cxx,.h,.hh,.hpp,.hxx",
@@ -265,7 +296,7 @@ def run(action, default_database, root=ROOT):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("analyze", "cppcheck"))
+    parser.add_argument("action", choices=("analyze", "cppcheck", "coverage"))
     parser.add_argument("--compile-commands", required=True)
     args = parser.parse_args()
     try:

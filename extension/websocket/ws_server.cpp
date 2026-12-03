@@ -45,22 +45,7 @@ WebSocketServer::~WebSocketServer()
 {
 	m_webSocketServer.stop();
 
-	// Drain the queue for tasks belonging to this server
-	ITaskContext* context = nullptr;
-	std::vector<ITaskContext*> other_tasks;
-
-	while (g_TaskQueue.TryPop(context)) {
-		if (context && context->GetOwner() == this) {
-			context->OnCompleted();
-			delete context;
-		} else if (context) {
-			other_tasks.push_back(context);
-		}
-	}
-
-	for (auto task : other_tasks) {
-		g_TaskQueue.Push(task);
-	}
+	g_TaskQueue.CompleteForOwner(this);
 
 	if (pMessageForward) forwards->ReleaseForward(pMessageForward);
 	if (pOpenForward) forwards->ReleaseForward(pOpenForward);
@@ -75,8 +60,7 @@ void WebSocketServer::OnMessage(const std::string& message, std::shared_ptr<ix::
 		return;
 	}
 
-	WsServerMessageTaskContext *context = new WsServerMessageTaskContext(this, message, connectionState, client);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsServerMessageTaskContext>(this, message, connectionState, client));
 }
 
 void WebSocketServer::OnOpen(ix::WebSocketOpenInfo openInfo, std::shared_ptr<ix::ConnectionState> connectionState)
@@ -86,8 +70,7 @@ void WebSocketServer::OnOpen(ix::WebSocketOpenInfo openInfo, std::shared_ptr<ix:
 		return;
 	}
 
-	WsServerOpenTaskContext *context = new WsServerOpenTaskContext(this, openInfo, connectionState);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsServerOpenTaskContext>(this, openInfo, connectionState));
 }
 
 void WebSocketServer::OnClose(ix::WebSocketCloseInfo closeInfo, std::shared_ptr<ix::ConnectionState> connectionState)
@@ -97,8 +80,7 @@ void WebSocketServer::OnClose(ix::WebSocketCloseInfo closeInfo, std::shared_ptr<
 		return;
 	}
 
-	WsServerCloseTaskContext *context = new WsServerCloseTaskContext(this, closeInfo, connectionState);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsServerCloseTaskContext>(this, closeInfo, connectionState));
 }
 
 void WebSocketServer::OnError(ix::WebSocketErrorInfo errorInfo, std::shared_ptr<ix::ConnectionState> connectionState)
@@ -108,8 +90,7 @@ void WebSocketServer::OnError(ix::WebSocketErrorInfo errorInfo, std::shared_ptr<
 		return;
 	}
 
-	WsServerErrorTaskContext *context = new WsServerErrorTaskContext(this, errorInfo, connectionState);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsServerErrorTaskContext>(this, errorInfo, connectionState));
 }
 
 void WebSocketServer::broadcastMessage(const std::string& message)
@@ -172,8 +153,11 @@ void WsServerMessageTaskContext::OnCompleted()
 	WebSocketClient* pWebSocketClient = new WebSocketClient(m_client);
 
 	pWebSocketClient->m_websocket_handle = handlesys->CreateHandleEx(g_htWsClient, pWebSocketClient, &sec, nullptr, &err);
-	if (!pWebSocketClient->m_websocket_handle) return;
-	pWebSocketClient->m_keepConnecting = true;
+	const Handle_t clientHandle = pWebSocketClient->m_websocket_handle;
+	if (!clientHandle) {
+		delete pWebSocketClient;
+		return;
+	}
 
 	{
 		std::lock_guard<std::mutex> lock(m_server->m_headersMutex);
@@ -185,14 +169,14 @@ void WsServerMessageTaskContext::OnCompleted()
 
 	std::string remoteAddress = WebSocketServer::GetRemoteAddress(m_connectionState);
 	m_server->pMessageForward->PushCell(m_server->m_webSocketServer_handle);
-	m_server->pMessageForward->PushCell(pWebSocketClient->m_websocket_handle);
+	m_server->pMessageForward->PushCell(clientHandle);
 	m_server->pMessageForward->PushString(m_message.c_str());
 	m_server->pMessageForward->PushCell(m_message.length() + 1);
 	m_server->pMessageForward->PushString(remoteAddress.c_str());
 	m_server->pMessageForward->PushString(m_connectionState->getId().c_str());
 	m_server->pMessageForward->Execute(nullptr);
 
-	handlesys->FreeHandle(pWebSocketClient->m_websocket_handle, nullptr);
+	handlesys->FreeHandle(clientHandle, nullptr);
 }
 
 void WsServerOpenTaskContext::OnCompleted()

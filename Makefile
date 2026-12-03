@@ -8,12 +8,12 @@ SM ?= sm1.12
 JOBS ?= 4
 PLATFORMS := linux windows
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
-.PHONY: help test test-ci sonar sonar-cppcheck $(foreach p,$(PLATFORMS),deps-exts-$(p) build-exts-$(p) package-exts-$(p) validate-artifact-$(p) release-$(p))
+.PHONY: help test test-ci sonar sonar-coverage sonar-cppcheck $(foreach p,$(PLATFORMS),deps-exts-$(p) build-exts-$(p) package-exts-$(p) validate-artifact-$(p) release-$(p))
 
 help:
 	@echo "Choose SM=sm1.12 or sm1.13. Both architectures are built."
 	@echo "deps-exts-{linux,windows} / build-exts-{linux,windows} / package-exts-{linux,windows}"
-	@echo "validate-artifact-{linux,windows} / release-{linux,windows} / test / build-test-smx / sonar-cppcheck / sonar"
+	@echo "validate-artifact-{linux,windows} / release-{linux,windows} / test / build-test-smx / sonar-cppcheck / sonar-coverage / sonar"
 
 deps-exts-linux deps-exts-windows:
 	$(PYTHON) "$(ROOT)/scripts/deps/fetch.py" "$(SM)"
@@ -31,7 +31,13 @@ release-linux release-windows:
 	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" release "$(patsubst release-%,%,$@)" "$(SM)"
 
 test test-ci:
+	cmake -S "$(ROOT)/tests/native" -B "$(ROOT)/.build/tests/native"
+	cmake --build "$(ROOT)/.build/tests/native" --config Debug
+	ctest --test-dir "$(ROOT)/.build/tests/native" -C Debug --output-on-failure
 	$(PYTHON) -m unittest discover -s "$(ROOT)/tests/python" -v
+
+sonar-coverage:
+	$(PYTHON) "$(ROOT)/scripts/tools/make_sonar.py" coverage --compile-commands "$(ROOT)/.build/linux/$(SM)/compile_commands.json"
 
 sonar sonar-cppcheck:
 	$(PYTHON) "$(ROOT)/scripts/tools/make_sonar.py" $(if $(filter sonar,$@),analyze,cppcheck) --compile-commands "$(ROOT)/.build/linux/$(SM)/compile_commands.json"

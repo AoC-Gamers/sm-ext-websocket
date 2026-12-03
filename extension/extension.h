@@ -2,21 +2,7 @@
 #define _INCLUDE_SOURCEMOD_EXTENSION_PROPER_H_
 
 #include "smsdk_ext.h"
-#include <IXWebSocket.h>
-#include <IXWebSocketServer.h>
-#include <IXHttpClient.h>
-#include "IXUserAgent.h"
-#include "IXProxyConfig.h"
-#include <queue.h>
-#include <random>
-
-class ITaskContext
-{
-public:
-	virtual void OnCompleted() = 0;
-	virtual void* GetOwner() { return nullptr; }  // Returns the owner object (e.g., WebSocketClient*)
-	virtual ~ITaskContext() {}
-};
+#include <string>
 
 class WebsocketExtension : public SDKExtension
 {
@@ -58,7 +44,6 @@ extern HandleType_t g_htWsClient, g_htWsServer, g_htHttp;
 extern WsClientHandler g_WsClientHandler;
 extern WsServerHandler g_WsServerHandler;
 extern HttpHandler g_HttpHandler;
-extern ThreadSafeQueue<ITaskContext *> g_TaskQueue;
 
 extern const sp_nativeinfo_t ws_natives[];
 extern const sp_nativeinfo_t ws_natives_server[];

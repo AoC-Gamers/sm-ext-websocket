@@ -1,13 +1,12 @@
 #include "ws_client.h"
 
-WebSocketClient::WebSocketClient(ix::WebSocket* existingSocket) : m_webSocket(existingSocket) {}
+WebSocketClient::WebSocketClient(ix::WebSocket* existingSocket) : m_webSocket(existingSocket), ownsSocket(false) {}
 
 WebSocketClient::WebSocketClient(const char* url, uint8_t type)
+	: m_webSocket(new ix::WebSocket()), m_callback_type(type), ownsSocket(true)
 {
-	m_webSocket = new ix::WebSocket();
 	m_webSocket->setUrl(url);
 	m_webSocket->setAutomaticReconnection(false);
-	m_callback_type = type;
 
 	m_webSocket->setOnMessageCallback([this](const ix::WebSocketMessagePtr& msg) {
 		switch (msg->type)
@@ -46,27 +45,12 @@ WebSocketClient::WebSocketClient(const char* url, uint8_t type)
 
 WebSocketClient::~WebSocketClient()
 {
-	if (!m_keepConnecting) {
+	if (ownsSocket) {
 		m_webSocket->stop();
 		delete m_webSocket;
 	}
 
-	// Drain the queue for tasks belonging to this client
-	ITaskContext* context = nullptr;
-	std::vector<ITaskContext*> other_tasks;
-
-	while (g_TaskQueue.TryPop(context)) {
-		if (context && context->GetOwner() == this) {
-			context->OnCompleted();
-			delete context;
-		} else if (context) {
-			other_tasks.push_back(context);
-		}
-	}
-
-	for (auto task : other_tasks) {
-		g_TaskQueue.Push(task);
-	}
+	g_TaskQueue.CompleteForOwner(this);
 
 	if (pMessageForward) forwards->ReleaseForward(pMessageForward);
 	if (pOpenForward) forwards->ReleaseForward(pOpenForward);
@@ -86,8 +70,7 @@ void WebSocketClient::OnMessage(const std::string& message)
 		return;
 	}
 
-	WsMessageTaskContext *context = new WsMessageTaskContext(this, message);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsMessageTaskContext>(this, message));
 }
 
 void WebSocketClient::OnOpen(ix::WebSocketOpenInfo openInfo)
@@ -97,8 +80,7 @@ void WebSocketClient::OnOpen(ix::WebSocketOpenInfo openInfo)
 		return;
 	}
 
-	WsOpenTaskContext *context = new WsOpenTaskContext(this, openInfo);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsOpenTaskContext>(this, openInfo));
 }
 
 void WebSocketClient::OnClose(ix::WebSocketCloseInfo closeInfo)
@@ -108,8 +90,7 @@ void WebSocketClient::OnClose(ix::WebSocketCloseInfo closeInfo)
 		return;
 	}
 
-	WsCloseTaskContext *context = new WsCloseTaskContext(this, closeInfo);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsCloseTaskContext>(this, closeInfo));
 }
 
 void WebSocketClient::OnError(ix::WebSocketErrorInfo errorInfo)
@@ -119,8 +100,7 @@ void WebSocketClient::OnError(ix::WebSocketErrorInfo errorInfo)
 		return;
 	}
 
-	WsErrorTaskContext *context = new WsErrorTaskContext(this, errorInfo);
-	g_TaskQueue.Push(context);
+	g_TaskQueue.Push(std::make_unique<WsErrorTaskContext>(this, errorInfo));
 }
 
 void WsMessageTaskContext::OnCompleted()

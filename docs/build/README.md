@@ -22,6 +22,14 @@ variante. Cada compilación produce los módulos x86 y x64. `JOBS` controla
 el paralelismo de AMBuild. Las fases son explícitas y la compilación es offline
 después de preparar las dependencias.
 
+El código nativo está en `extension/`. La entrada de SourceMod y su configuración
+están en la raíz, `core/` contiene la cola de callbacks, `websocket/` el cliente
+y el servidor, `http/` las solicitudes y `json/` el adaptador opcional.
+Las cabeceras de las interfaces externas están en `public/`.
+
+`make test` necesita CMake 3.20 o superior, CTest y un compilador C++17.
+Ejecuta las pruebas nativas de la cola y las pruebas Python de empaquetado.
+
 Para compilar los ejemplos de texto y KeyValues, usa `make build-test-smx` con
 `SPCOMP` apuntando al compilador de la distribución SourceMod. Si indicas además
 `JSON_INCLUDE` con el directorio del proveedor que contiene `json.inc`, se compilan
@@ -65,6 +73,10 @@ se seleccionan con `L4D2_EXT_LINUX_RUNNER` y `L4D2_EXT_WINDOWS_RUNNER`.
 
 Para análisis local, compila Linux y ejecuta `make sonar-cppcheck` con Cppcheck
 en PATH. El adaptador usa las órdenes x86 del build y las macros del compilador.
-`make sonar` ejecuta además SonarScanner con el proyecto y servidor configurados.
+`make sonar-coverage` mide las líneas ejecutadas por las pruebas nativas (GCC
+multilib y gcovr con soporte de `--sonarqube-metric line`) y las pruebas de empaquetado (coverage.py).
+`make sonar` regenera ambos informes, ejecuta Cppcheck y los envía al servidor
+configurado con SonarScanner. La cobertura nativa mide la cola que ejercitan las
+pruebas. Los resultados de compilación para las demás unidades se validan por separado.
 Copia `.env.example` a `.env` y configura el token mediante el entorno o
 `.env.secret` con permisos privados. Las variables del proceso tienen prioridad.

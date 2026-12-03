@@ -2,6 +2,8 @@
 #define WEBSOCKETEXTENSION_WS_CLIENT_H
 
 #include "extension.h"
+#include "core/task_queue.h"
+#include <IXWebSocket.h>
 
 enum
 {
@@ -14,7 +16,9 @@ class WebSocketClient
 {
 public:
 	WebSocketClient(const char *url, uint8_t callbacktype);
-	WebSocketClient(ix::WebSocket* existingSocket);
+	explicit WebSocketClient(ix::WebSocket* existingSocket);
+	WebSocketClient(const WebSocketClient&) = delete;
+	WebSocketClient& operator=(const WebSocketClient&) = delete;
 	~WebSocketClient();
 
 	bool IsConnected();
@@ -29,18 +33,20 @@ public:
 	Handle_t m_websocket_handle = BAD_HANDLE;
 	Handle_t m_json_handle = BAD_HANDLE;
 
-	uint8_t m_callback_type;
+	uint8_t m_callback_type = WebSocket_STRING;
 	ix::WebSocketHttpHeaders m_headers;
 	std::mutex m_headersMutex;
 	ix::WebSocketHttpHeaders m_extraHeaders;
 	ix::SocketTLSOptions m_tlsOptions;
 	ix::ProxyConfig m_proxyConfig;
-	bool m_keepConnecting = false;
 
 	IChangeableForward *pMessageForward = nullptr;
 	IChangeableForward *pOpenForward = nullptr;
 	IChangeableForward *pCloseForward = nullptr;
 	IChangeableForward *pErrorForward = nullptr;
+
+private:
+	bool ownsSocket;
 };
 
 class WsMessageTaskContext : public ITaskContext

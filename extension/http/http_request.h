@@ -2,6 +2,8 @@
 #define WEBSOCKETEXTENSION_HTTP_REQUEST_H
 
 #include "extension.h"
+#include "core/task_queue.h"
+#include <IXHttpClient.h>
 
 class HttpRequest
 {
@@ -9,12 +11,9 @@ public:
 	HttpRequest(const std::string &url);
 	~HttpRequest();
 
-	bool Get(IPluginFunction *callback, cell_t value);
-	bool Delete(IPluginFunction *callback, cell_t value);
-	bool PostJson(const std::string& body, IPluginFunction *callback, cell_t value);
-	bool PutJson(const std::string& body, IPluginFunction *callback, cell_t value);
-	bool PatchJson(const std::string& body, IPluginFunction *callback, cell_t value);
-	bool PostForm(IPluginFunction *callback, cell_t value);
+	bool Send(const char* method, cell_t value);
+	bool SendJson(const char* method, const std::string& body, cell_t value);
+	bool PostForm(cell_t value);
 
 	void AppendFormParam(const std::string &key, const std::string &value);
 

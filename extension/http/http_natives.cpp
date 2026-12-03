@@ -35,27 +35,33 @@ static cell_t http_CreateRequest(IPluginContext *pContext, const cell_t *params)
 	return pHttpRequest->m_httpclient_handle;
 }
 
+static bool SetResponseCallback(HttpRequest* request, IPluginContext* context, funcid_t function)
+{
+	IPluginFunction* callback = context->GetFunctionById(function);
+	if (request->pResponseForward) {
+		forwards->ReleaseForward(request->pResponseForward);
+	}
+
+	request->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
+		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
+	if (!request->pResponseForward || !request->pResponseForward->AddFunction(callback))
+	{
+		context->ReportError("Could not create response forward.");
+		return false;
+	}
+	return true;
+}
+
 static cell_t http_Get(IPluginContext *pContext, const cell_t *params)
 {
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
 	if (!pHttpRequest) return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[2]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[2]))
 		return 0;
-	}
 
 	cell_t value = params[3];
-	return pHttpRequest->Get(callback, value);
+	return pHttpRequest->Send("GET", value);
 }
 
 static cell_t http_PostJson(IPluginContext *pContext, const cell_t *params)
@@ -65,22 +71,11 @@ static cell_t http_PostJson(IPluginContext *pContext, const cell_t *params)
 	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
 		return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[3]))
 		return 0;
-	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PostJson(body, callback, value);
+	return pHttpRequest->SendJson("POST", body, value);
 }
 
 static cell_t http_AppendFormParam(IPluginContext *pContext, const cell_t *params)
@@ -101,22 +96,11 @@ static cell_t http_PostForm(IPluginContext *pContext, const cell_t *params)
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
 	if (!pHttpRequest) return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[2]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[2]))
 		return 0;
-	}
 
 	cell_t value = params[3];
-	return pHttpRequest->PostForm(callback, value);
+	return pHttpRequest->PostForm(value);
 }
 
 static cell_t http_PutJson(IPluginContext *pContext, const cell_t *params)
@@ -126,22 +110,11 @@ static cell_t http_PutJson(IPluginContext *pContext, const cell_t *params)
 	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
 		return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[3]))
 		return 0;
-	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PutJson(body, callback, value);
+	return pHttpRequest->SendJson("PUT", body, value);
 }
 
 static cell_t http_PatchJson(IPluginContext *pContext, const cell_t *params)
@@ -151,22 +124,11 @@ static cell_t http_PatchJson(IPluginContext *pContext, const cell_t *params)
 	if (!pHttpRequest || !g_WebsocketExt.WriteJson(pContext, params[2], 0, body))
 		return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[3]))
 		return 0;
-	}
 
 	cell_t value = params[4];
-	return pHttpRequest->PatchJson(body, callback, value);
+	return pHttpRequest->SendJson("PATCH", body, value);
 }
 
 static cell_t http_Delete(IPluginContext *pContext, const cell_t *params)
@@ -174,22 +136,11 @@ static cell_t http_Delete(IPluginContext *pContext, const cell_t *params)
 	HttpRequest *pHttpRequest = GetHttpPointer(pContext, params[1]);
 	if (!pHttpRequest) return 0;
 
-	IPluginFunction *callback = pContext->GetFunctionById(params[2]);
-
-	if (pHttpRequest->pResponseForward) {
-		forwards->ReleaseForward(pHttpRequest->pResponseForward);
-	}
-
-	pHttpRequest->pResponseForward = forwards->CreateForwardEx(nullptr, ET_Ignore, 5, nullptr,
-		Param_Cell, Param_String, Param_Cell, Param_Cell, Param_Cell);
-	if (!pHttpRequest->pResponseForward || !pHttpRequest->pResponseForward->AddFunction(callback))
-	{
-		pContext->ReportError("Could not create response forward.");
+	if (!SetResponseCallback(pHttpRequest, pContext, params[2]))
 		return 0;
-	}
 
 	cell_t value = params[3];
-	return pHttpRequest->Delete(callback, value);
+	return pHttpRequest->Send("DELETE", value);
 }
 
 static cell_t http_SetBody(IPluginContext *pContext, const cell_t *params)
