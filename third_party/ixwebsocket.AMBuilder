@@ -7,6 +7,8 @@ rvalue = {}
 for cxx in builder.targets:
   binary = Extension.StaticLibrary(builder, cxx, 'ixwebsocket')
   if binary.compiler.target.platform == 'linux':
+    # The pinned IXHttpConnectionPool.cpp uses std::remove_if without <algorithm>.
+    binary.compiler.cxxflags += ['-include', 'algorithm']
     binary.compiler.includes += [
       os.path.join(builder.sourcePath, 'third_party', 'ixwebsocket'),
       os.path.join(builder.sourcePath, 'third_party', 'zlib'),
