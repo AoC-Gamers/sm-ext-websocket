@@ -23,7 +23,15 @@ void OnMessage(WebSocketServer server, WebSocket client, const char[] message, i
   {
     KeyValues reply = new KeyValues("reply");
     reply.SetNum("sequence", request.GetNum("sequence") + 1);
-    char text[128];
+    if (request.JumpToKey("player"))
+    {
+      char name[64];
+      request.GetString("name", name, sizeof(name));
+      reply.JumpToKey("player", true);
+      reply.SetString("name", name);
+      reply.Rewind();
+    }
+    char text[256];
     if (reply.ExportToString(text, sizeof(text)) > 0)
       server.SendMessageToClient(remoteId, text);
     delete reply;

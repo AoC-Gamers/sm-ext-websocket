@@ -37,7 +37,11 @@ también los ejemplos JSON. Los SMX quedan en `.build/examples/`.
 
 El ejemplo `websocket_keyvalues.sp` escucha en loopback en el puerto 19827.
 Acepta un documento KeyValues con un entero `sequence` y devuelve su sucesor.
-Los ejemplos se instalan solo para pruebas.
+El cliente `websocket_keyvalues_client.sp` genera los documentos con la API
+KeyValues de SourceMod. Con ambos SMX cargados en un SRCDS de pruebas, el
+comando de consola `ws_test_keyvalues` comprueba las respuestas 42 y 83 y
+que el nombre UTF-8 de la sección `player` vuelva intacto. Los dos plugins
+usan solo los includes de SourceMod y del fork.
 
 Para probar JSON, usa `json.inc` y la extensión de la misma versión de
 sm-ext-json. El cliente de ejemplo conecta al ejecutar `ws_start` y envía un
@@ -77,8 +81,13 @@ en PATH. El adaptador usa las órdenes x86 del build y las macros del compilador
 multilib y gcovr con soporte de `--sonarqube-metric line`) y de las pruebas
 Python de empaquetado y análisis local (coverage.py).
 `make sonar` regenera ambos informes, ejecuta Cppcheck y los envía al servidor
-configurado con SonarScanner. La cobertura nativa incluye la cola de callbacks y las solicitudes HTTP a un
-servidor de loopback. Para repetir solo las pruebas HTTP, ejecuta
-`make test-http-linux SM=sm1.12` después del build Linux del mismo SDK.
+configurado con SonarScanner. La cobertura nativa incluye la cola de callbacks,
+HTTP y el intercambio WebSocket entre dos clientes y un servidor en loopback.
+La prueba WebSocket captura los argumentos entregados a SourceMod mediante
+dobles de forwards y handles. Verifica bytes y tamaño del documento, destinatario,
+difusión y entrega al cliente restante tras la desconexión del primero.
+Después del build Linux del SDK, usa `make test-websocket-linux SM=sm1.12` o
+`make test-http-linux SM=sm1.12` para repetir cada prueba por separado.
+La prueba en SRCDS se ejecuta aparte de la medición de cobertura.
 Copia `.env.example` a `.env` y configura el token mediante el entorno o
 `.env.secret` con permisos privados. Las variables del proceso tienen prioridad.

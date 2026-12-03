@@ -13,25 +13,37 @@ foreach(scenario IN ITEMS frame_limit owner_callbacks concurrent_producers pendi
     set_tests_properties(${scenario} PROPERTIES TIMEOUT 15)
 endforeach()
 
-# The HTTP tests use the transport libraries from the Linux x86 AMBuild.
-if(HTTP_TEST_SDK)
+# The transport tests link the libraries from the Linux x86 AMBuild.
+if(TRANSPORT_TEST_SDK OR HTTP_TEST_SDK)
+    if(NOT TRANSPORT_TEST_SDK)
+        set(TRANSPORT_TEST_SDK "${HTTP_TEST_SDK}")
+    endif()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-    set(sdk "${root}/.deps/${HTTP_TEST_SDK}")
-    set(build "${root}/.build/linux/${HTTP_TEST_SDK}")
+    set(sdk "${root}/.deps/${TRANSPORT_TEST_SDK}")
+    set(build "${root}/.build/linux/${TRANSPORT_TEST_SDK}")
     add_executable(http_client_test http_client_test.cpp
         "${root}/extension/http/http_request.cpp" "${root}/extension/core/task_queue.cpp")
-    target_compile_features(http_client_test PRIVATE cxx_std_17)
-    target_compile_options(http_client_test PRIVATE -m32)
-    target_link_options(http_client_test PRIVATE -m32)
-    target_compile_definitions(http_client_test PRIVATE _LINUX POSIX GNUC HAVE_STDINT_H)
-    target_include_directories(http_client_test PRIVATE "${root}/extension"
+    add_library(transport_sdk INTERFACE)
+    target_compile_features(transport_sdk INTERFACE cxx_std_17)
+    target_compile_options(transport_sdk INTERFACE -m32)
+    target_link_options(transport_sdk INTERFACE -m32)
+    target_compile_definitions(transport_sdk INTERFACE _LINUX POSIX GNUC HAVE_STDINT_H)
+    target_include_directories(transport_sdk INTERFACE "${root}/extension"
         "${root}/third_party/ixwebsocket/ixwebsocket" "${sdk}/public"
         "${sdk}/sourcepawn/include" "${sdk}/public/amtl" "${sdk}/public/amtl/amtl"
         "${sdk}/public/extensions")
-    target_link_libraries(http_client_test PRIVATE
+    target_link_libraries(transport_sdk INTERFACE
         "${build}/ixwebsocket/ixwebsocket/linux-x86/libixwebsocket.a"
         "${build}/libz/z/linux-x86/libz.a" -l:libssl.so.3 -l:libcrypto.so.3 Threads::Threads)
+    target_link_libraries(http_client_test PRIVATE transport_sdk)
+
+    file(GLOB_RECURSE extension_sources CONFIGURE_DEPENDS "${root}/extension/*.cpp")
+    add_executable(websocket_keyvalues_test websocket_keyvalues.cpp
+        ${extension_sources} "${sdk}/public/smsdk_ext.cpp")
+    target_link_libraries(websocket_keyvalues_test PRIVATE transport_sdk)
+    add_test(NAME websocket_keyvalues COMMAND websocket_keyvalues_test)
+    set_tests_properties(websocket_keyvalues PROPERTIES TIMEOUT 30)
     add_test(NAME http_loopback COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/http_loopback.py" $<TARGET_FILE:http_client_test>)
     set_tests_properties(http_loopback PROPERTIES TIMEOUT 45)

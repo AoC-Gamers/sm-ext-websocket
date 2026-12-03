@@ -63,6 +63,7 @@ jobs:
         run: |
           make build-test-smx
           test -s .build/examples/websocket_keyvalues.smx
+          test -s .build/examples/websocket_keyvalues_client.smx
       - uses: actions/checkout@v7
         with:
           repository: ProjectSky/sm-ext-json
@@ -130,7 +131,7 @@ jobs:
       - run: make test-ci
       - run: make "build-exts-$PLATFORM"
       - if: matrix.platform == 'linux'
-        run: make test-http-linux
+        run: make test-http-linux test-websocket-linux
       - run: tar -czf build.tgz -C ".build/$PLATFORM/$SM" complete.json package
       - uses: actions/upload-artifact@v7
         with:
