@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Añadido
+
+- Canales de releases `channel/develop` y `channel/latest` con nombres de ZIP
+  estables por sistema y versión de SourceMod.
+
 ### Cambiado
 
 - Los servidores WebSocket limitan por defecto cada mensaje entrante a 64 KiB y

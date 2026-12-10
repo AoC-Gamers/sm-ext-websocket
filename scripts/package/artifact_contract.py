@@ -89,6 +89,7 @@ def main():
     parser.add_argument("action", choices=("stage", "verify", "release"))
     parser.add_argument("platform", choices=("linux", "windows"))
     parser.add_argument("sdk", choices=("sm1.12", "sm1.13"))
+    parser.add_argument("--channel", choices=("develop", "latest"))
     args = parser.parse_args()
     sources = payload(args.platform, args.sdk)
     stage = ROOT / ".build" / args.platform / args.sdk / "stage"
@@ -113,6 +114,13 @@ def main():
                     archive.write(stage / member, member)
             verify_zip(candidate, sources)
             os.replace(candidate, dest)
+            if args.channel:
+                channel_dir = dest.parent / "channel"
+                channel_dir.mkdir(exist_ok=True)
+                channel_zip = channel_dir / f"sm-ext-websocket-{args.sdk}-{args.channel}-{args.platform}.zip"
+                shutil.copyfile(dest, candidate)
+                os.replace(candidate, channel_zip)
+                print(channel_zip)
         print(dest)
 
 

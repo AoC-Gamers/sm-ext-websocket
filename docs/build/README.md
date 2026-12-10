@@ -70,10 +70,16 @@ Los ejemplos, SDK y herramientas de análisis están fuera del instalador.
 ## CI y análisis local
 
 CI prepara las fuentes fijadas y compila las cuatro combinaciones de sistema
-y SDK. El empaquetado consume la salida de cada compilación. Un push a `main`
-publica los cuatro ZIP en el tag indicado por `SMEXT_CONF_VERSION`, conservando
-el nombre histórico `sm-ext-websocket-{linux,win}-{sdk}-{sha7}.zip`. Los push a `develop`, los pull
-requests y las ejecuciones manuales validan el paquete. Los runners del proyecto
+y SDK. Tras validar los cuatro ZIP del mismo flujo, un push a `develop` actualiza
+la prerelease `channel/develop` y un push a `main` actualiza `channel/latest`.
+Cada canal ofrece `sm-ext-websocket-{sm1.12,sm1.13}-{develop,latest}-{linux,windows}.zip`.
+Para generar el ZIP local destinado a Docker AoC, ejecuta
+`make release-linux SM=sm1.12 CHANNEL=develop` después de validar el paquete.
+El resultado en `dist/channel/` contiene los mismos bytes que el ZIP versionado.
+
+En `main` también se publican los cuatro ZIP históricos con el nombre
+`sm-ext-websocket-{linux,win}-{sdk}-{sha7}.zip` bajo el tag de `SMEXT_CONF_VERSION`.
+Las ejecuciones manuales y los pull requests solo validan. Los runners del proyecto
 se seleccionan con `L4D2_EXT_LINUX_RUNNER` y `L4D2_EXT_WINDOWS_RUNNER`.
 
 Para análisis local, compila Linux y ejecuta `make sonar-cppcheck` con Cppcheck

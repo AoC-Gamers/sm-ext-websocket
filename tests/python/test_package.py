@@ -95,8 +95,8 @@ class PackageContentsTest(unittest.TestCase):
                     path.parent.mkdir(parents=True)
                     path.write_bytes(data)
 
-                def invoke(action):
-                    with patch.object(sys, "argv", ["artifact_contract", action, "linux", "sm1.12"]):
+                def invoke(action, *options):
+                    with patch.object(sys, "argv", ["artifact_contract", action, "linux", "sm1.12", *options]):
                         artifact.main()
 
                 invoke("stage")
@@ -109,7 +109,13 @@ class PackageContentsTest(unittest.TestCase):
                     invoke("verify")
                 invoke("stage")
                 with patch.object(artifact.subprocess, "check_output", return_value="123456789\n"):
+                    versioned = root / "dist/sm-ext-websocket-linux-sm1.12-1234567.zip"
                     invoke("release")
+                    self.assertFalse((root / "dist/channel").exists())
+                    for channel in ("develop", "latest"):
+                        invoke("release", "--channel", channel)
+                        alias = root / f"dist/channel/sm-ext-websocket-sm1.12-{channel}-linux.zip"
+                        self.assertEqual(alias.read_bytes(), versioned.read_bytes())
                 with ZipFile(root / "dist/sm-ext-websocket-linux-sm1.12-1234567.zip") as archive:
                     self.assertEqual(archive.read("LICENSE"), b"LICENSE")
                     self.assertIn("addons/sourcemod/extensions/x64/websocket.ext.so", archive.namelist())

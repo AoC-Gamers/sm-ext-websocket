@@ -6,6 +6,9 @@ on:
     branches: [main, develop]
   pull_request:
 
+env:
+  CHANNEL: ${{ github.ref == 'refs/heads/develop' && 'develop' || github.ref == 'refs/heads/main' && 'latest' || '' }}
+
 permissions:
   contents: read
 
@@ -162,11 +165,11 @@ jobs:
           tar -xzf build.tgz -C "$build_dir"
           make "package-exts-$PLATFORM"
           make "validate-artifact-$PLATFORM"
-          make "release-$PLATFORM"
+          make "release-$PLATFORM" CHANNEL="$CHANNEL"
       - uses: actions/upload-artifact@v7
         with:
           name: zip-${{ matrix.platform }}-${{ matrix.sdk }}
-          path: dist/*.zip
+          path: dist/
           if-no-files-found: error
           retention-days: 5
 
@@ -203,3 +206,22 @@ jobs:
           body_path: ${{ runner.temp }}/release-notes.md
           files: dist/*.zip
           fail_on_unmatched_files: true
+
+  publish-channel:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    needs: package
+    runs-on: ubuntu-22.04
+    concurrency: sm-ext-websocket-channel-${{ github.ref_name }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: zip-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the four validated channel packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/publish-channel.sh

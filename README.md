@@ -8,6 +8,10 @@ compresión permessage-deflate y proxies HTTP/SOCKS5.
 
 Descarga el ZIP correspondiente al sistema y a la versión de SourceMod desde
 las [releases del fork](https://github.com/AoC-Gamers/sm-ext-websocket/releases).
+El canal de desarrollo usa `channel/develop` y el estable `channel/latest`.
+Por ejemplo, el ZIP estable para Linux y SourceMod 1.12 se llama
+`sm-ext-websocket-sm1.12-latest-linux.zip`.
+
 Extrae su árbol `addons/` en el directorio del juego. Cada ZIP incluye
 `websocket.ext` para x86 y x64 en las rutas que carga SourceMod.
 

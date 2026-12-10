@@ -13,6 +13,7 @@ TRANSPORT_TEST_BUILD := $(ROOT)/.build/tests/transport/$(SM)
 
 help:
 	@echo "Choose SM=sm1.12 or sm1.13. Both architectures are built."
+	@echo "Add CHANNEL=develop or CHANNEL=latest to release targets to generate the channel ZIP."
 	@echo "deps-exts-{linux,windows} / build-exts-{linux,windows} / package-exts-{linux,windows}"
 	@echo "validate-artifact-{linux,windows} / release-{linux,windows} / test / test-http-linux / test-websocket-linux / build-test-smx / sonar-cppcheck / sonar-coverage / sonar"
 
@@ -29,7 +30,7 @@ validate-artifact-linux validate-artifact-windows:
 	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" verify "$(patsubst validate-artifact-%,%,$@)" "$(SM)"
 
 release-linux release-windows:
-	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" release "$(patsubst release-%,%,$@)" "$(SM)"
+	$(PYTHON) "$(ROOT)/scripts/package/artifact_contract.py" release "$(patsubst release-%,%,$@)" "$(SM)" $(if $(CHANNEL),--channel "$(CHANNEL)")
 
 test test-ci:
 	cmake -S "$(ROOT)/tests/native" -B "$(ROOT)/.build/tests/native"
