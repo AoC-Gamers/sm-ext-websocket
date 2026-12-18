@@ -19,8 +19,11 @@ public:
 	void Push(std::unique_ptr<ITaskContext> task);
 	void CompleteFrame(unsigned int limit);
 	void CompleteForOwner(void* owner);
+	unsigned int DispatchPending(void* owner);
 
 private:
+	bool CompleteOneForOwner(void* owner);
+	bool dispatching = false;
 	std::mutex mutex;
 	std::deque<std::unique_ptr<ITaskContext>> pending;
 };

@@ -72,6 +72,26 @@ void OwnerCallbacks()
 	Check(calls == "ASBCHI", "Unrelated tasks lost their original order");
 }
 
+void SleepingServer()
+{
+	TaskQueue queue;
+	int server, other;
+	std::string calls;
+	queue.Push(std::make_unique<Callback>(&other, [&] { calls += 'X'; }));
+	for (int i = 0; i < 12; ++i) {
+		queue.Push(std::make_unique<Callback>(&server, [&, i] {
+			calls += static_cast<char>('a' + i);
+			Check(queue.DispatchPending(&server) == 0, "recursive dispatch");
+		}));
+	}
+	Check(queue.DispatchPending(nullptr) == 0, "missing owner");
+	Check(queue.DispatchPending(&server) == 10 && calls == "abcdefghij", "pulse budget or order");
+	Check(queue.DispatchPending(&server) == 2 && calls == "abcdefghijkl", "second pulse");
+	Check(queue.DispatchPending(&server) == 0, "duplicate delivery");
+	queue.CompleteFrame(1);
+	Check(calls == "abcdefghijklX", "unrelated callback");
+}
+
 void ConcurrentProducers()
 {
 	TaskQueue queue;
@@ -119,7 +139,7 @@ int main(int argc, char** argv)
 	const std::string scenario = argv[1];
 	try {
 		if (scenario == "frame_limit") FrameLimit();
-		else if (scenario == "owner_callbacks") OwnerCallbacks();
+		else if (scenario == "owner_callbacks") { OwnerCallbacks(); SleepingServer(); }
 		else if (scenario == "concurrent_producers") ConcurrentProducers();
 		else if (scenario == "pending_destruction") PendingDestruction();
 		else return 2;
