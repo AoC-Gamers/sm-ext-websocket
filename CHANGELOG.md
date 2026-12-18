@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.10
+
+### Añadido
+
+- `WebSocketServer.DispatchPending()` permite atender hasta diez eventos del servidor desde el hilo principal durante la hibernación.
+
 ## 1.0.9
 
 ### Añadido
