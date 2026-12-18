@@ -402,6 +402,12 @@ static cell_t ReadOrSetMessageLimit(IPluginContext* context, const cell_t* param
 	return 1;
 }
 
+static cell_t ws_DispatchPending(IPluginContext* context, const cell_t* params)
+{
+	auto* server = GetWsServerPointer(context, params[1]);
+	return server ? static_cast<cell_t>(g_TaskQueue.DispatchPending(server)) : 0;
+}
+
 static cell_t ws_MaxMessageBytes(IPluginContext* context, const cell_t* params)
 {
 	auto* server = GetWsServerPointer(context, params[1]);
@@ -572,6 +578,7 @@ const sp_nativeinfo_t ws_natives_server[] =
 	{"WebSocketServer.TLSEnabled.set",              ws_TLSEnabled},
 	{"WebSocketServer.HostnameValidation.get",      ws_HostnameValidation},
 	{"WebSocketServer.HostnameValidation.set",      ws_HostnameValidation},
+	{"WebSocketServer.DispatchPending",             ws_DispatchPending},
 	{"WebSocketServer.MaxMessageBytes.get",          ws_MaxMessageBytes},
 	{"WebSocketServer.MaxMessageBytes.set",          ws_MaxMessageBytes},
 	{"WebSocketServer.MaxPendingMessagesPerClient.get", ws_MaxPendingMessagesPerClient},

@@ -22,8 +22,13 @@ Extrae su árbol `addons/` en el directorio del juego. Cada ZIP incluye
   1.1.5f (interfaz nativa v3) y 1.1.6 (v4). En esos plugins, incluye `<json>` **antes** de `<websocket>` para habilitar los
   callbacks y métodos JSON. Los plugins de texto, binario o KeyValues incluyen
   solo `<websocket>` y pueden compilar y ejecutarse sin el proveedor JSON.
-- Cuando SRCDS hiberna, los callbacks del plugin esperan a que el motor vuelva
-  a procesar frames. Este comportamiento importa al diseñar un servidor WebSocket.
+- Durante la hibernación, un plugin puede llamar a `server.DispatchPending()`
+  desde el hilo principal, por ejemplo en `L4D2_OnHibernationPulse` de
+  [Hibernation Manager](https://github.com/AoC-Gamers/L4D2-Hibernation-Manager).
+  Cada llamada procesa hasta diez eventos en orden de llegada para ese servidor
+  y devuelve la cantidad procesada. Una llamada anidada devuelve cero.
+  La extensión sigue procesando los demás eventos al reanudarse los frames.
+  El método por sí solo deja al motor en su estado actual.
 
 ## API y desarrollo
 

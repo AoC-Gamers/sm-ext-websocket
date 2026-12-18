@@ -150,6 +150,13 @@ methodmap WebSocketServer < Handle
   public native void Start();
 
   /**
+   * Dispatch at most ten queued callbacks for this server on the main thread.
+   * Intended for host pulses while simulation frames are suspended.
+   * @return Number of callbacks dispatched, zero on recursive dispatch.
+   */
+  public native int DispatchPending();
+
+  /**
   * Stop the WebSocket server
   */
   public native void Stop();
